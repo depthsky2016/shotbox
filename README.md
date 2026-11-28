@@ -92,7 +92,7 @@ install.sh          读取官方更新清单并安装最新版的脚本
 ## 同一个开发者的其他 Mac 工具
 
 - [Zapthen](https://github.com/depthsky2016/zapthen)：按住右键 0.3 秒叫出面板，搜 App、算算式、翻剪贴板，选中文字旁边有翻译和问 AI。免费，小工具开源。
-- [Filewise](https://filewise.gatheon.com)：会读文件内容的文件管理器，把「下载 (3).pdf」改成看得懂的名字。免费。
+- [Filewise](https://github.com/depthsky2016/filewise)：会读文件内容的文件管理器，把「下载 (3).pdf」改成看得懂的名字。免费，开源。
 
 ## 许可
 
