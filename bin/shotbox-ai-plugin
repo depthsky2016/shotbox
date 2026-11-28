@@ -1,0 +1,9 @@
+#!/bin/sh
+# Run Shotbox Personal Input pairing/client management from an installed app.
+# This script lives at Shotbox.app/Contents/Resources/shotbox-ai-plugin.
+set -eu
+RESOURCE_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+APP_CONTENTS="$(CDPATH= cd -- "$RESOURCE_DIR/.." && pwd)"
+BUNDLE_SITE="$APP_CONTENTS/Resources/lib/python3.14"
+export PYTHONPATH="$BUNDLE_SITE${PYTHONPATH:+:$PYTHONPATH}"
+exec "$APP_CONTENTS/MacOS/python" -m shotbox.ai_plugin "$@"

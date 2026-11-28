@@ -1,0 +1,97 @@
+/* ============================================================
+   Shotbox 设计令牌（唯一一份）：设置窗口、主窗口、剪贴板窗口、快捷粘贴面板都引用 /settings/tokens.css。
+   深色：跟随 prefers-color-scheme；?theme=light|dark 写在 <html data-theme> 上强制。
+   深色 token：媒体查询（未强制浅色时）与 data-theme="dark" 两处保持一致。
+   ============================================================ */
+:root{
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Helvetica Neue", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, monospace;
+
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px;
+  --r-key:5px; --r-ctl:7px; --r-card:10px;
+
+  --fs-foot:11px; --fs-sub:11.5px; --fs-ctl:12px; --fs-body:13px; --fs-title:15px; --fs-hero:20px;
+  --side-w:208px;
+
+  color-scheme: light dark;
+  --side: #ECECF2;
+  --side-line: rgba(20,20,40,.08);
+  --content: #F6F6F9;
+  --card: #FFFFFF;
+  --card-line: rgba(20,20,40,.07);
+  --card-shadow: 0 .5px 1.5px rgba(20,20,40,.06);
+  --sep: rgba(20,20,40,.075);
+  --tx: #1C1C24; --tx2: #6B6B78; --tx3: #80808C;
+  --acc: #5A52D9; --acc-hi: #4B43C7; --acc-ink: #3F38B8; --acc-soft: #E8E6FA; --acc-soft2: #F1F0FC;
+  --ok: #23874F; --ok-soft: #E3F4EA;
+  --warn: #9A5B00; --warn-soft: #FBF0DC;
+  --danger: #C93A31; --danger-fill: #C93A31; --danger-soft: #FCECEA; --danger-line: rgba(201,58,49,.22);
+  --ctl: #FFFFFF; --ctl-line: rgba(20,20,40,.14); --ctl-shadow: 0 .5px 1px rgba(20,20,40,.10);
+  --seg-bg: rgba(20,20,40,.06); --seg-on: #FFFFFF;
+  --sw-off: #DEDEE5; --sw-knob: #FFFFFF;
+  --key-top: #FFFFFF; --key-bot: #F3F3F7; --key-line: rgba(20,20,40,.16); --key-drop: rgba(20,20,40,.14);
+  --focus: 0 0 0 3px rgba(90,82,217,.32);
+  --nav-on: #E1DEF8; --nav-on-tx: #3F38B8; --nav-hover: rgba(20,20,40,.05);
+  --code-bg: #F2F2F6; --code-tx: #2A2A35;
+  --scrim: rgba(28,28,40,.18);
+  --sheet-bg: #FFFFFF;
+  --folder: #8C86EE;
+  --thumb-bg:#EEEEF3; --overlay:rgba(20,20,40,.62); --on-overlay:#FFFFFF; --on-acc:#FFFFFF; --toast-bg:#1C1C24; --toast-tx:#F6F6F9;
+}
+:root[data-theme="light"]{ color-scheme: light; }
+
+/* 深色 token：媒体查询（未强制浅色时）与 data-theme="dark" 两处保持一致 */
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --side: #202027;
+    --side-line: rgba(255,255,255,.06);
+    --content: #18181D;
+    --card: #232329;
+    --card-line: rgba(255,255,255,.065);
+    --card-shadow: none;
+    --sep: rgba(255,255,255,.065);
+    --tx: #ECECF1; --tx2: #A1A1AE; --tx3: #7E7E8B;
+    --acc: #6A62E6; --acc-hi: #7C75F0; --acc-ink: #B3AEFF; --acc-soft: rgba(122,114,240,.18); --acc-soft2: rgba(122,114,240,.10);
+    --ok: #5BD08A; --ok-soft: rgba(91,208,138,.13);
+    --warn: #F2B35B; --warn-soft: rgba(242,179,91,.13);
+    --danger: #FF7A6E; --danger-fill: #D9443A; --danger-soft: rgba(255,122,110,.11); --danger-line: rgba(255,122,110,.28);
+    --ctl: #2E2E36; --ctl-line: rgba(255,255,255,.10); --ctl-shadow: 0 .5px 1px rgba(0,0,0,.4);
+    --seg-bg: rgba(255,255,255,.07); --seg-on: #45454F;
+    --sw-off: #3A3A43; --sw-knob: #F2F2F5;
+    --key-top: #34343D; --key-bot: #2B2B33; --key-line: rgba(255,255,255,.11); --key-drop: rgba(0,0,0,.55);
+    --focus: 0 0 0 3px rgba(122,114,240,.45);
+    --nav-on: rgba(122,114,240,.24); --nav-on-tx: #CFCBFF; --nav-hover: rgba(255,255,255,.05);
+    --code-bg: #1B1B21; --code-tx: #D9D8F2;
+    --scrim: rgba(0,0,0,.38);
+    --sheet-bg: #26262D;
+    --folder: #7A73EC;
+    --thumb-bg:#2B2B33; --overlay:rgba(0,0,0,.60); --on-overlay:#FFFFFF; --on-acc:#FFFFFF; --toast-bg:#ECECF1; --toast-tx:#18181D;
+  }
+}
+:root[data-theme="dark"]{
+  color-scheme: dark;
+  --side: #202027;
+  --side-line: rgba(255,255,255,.06);
+  --content: #18181D;
+  --card: #232329;
+  --card-line: rgba(255,255,255,.065);
+  --card-shadow: none;
+  --sep: rgba(255,255,255,.065);
+  --tx: #ECECF1; --tx2: #A1A1AE; --tx3: #7E7E8B;
+  --acc: #6A62E6; --acc-hi: #7C75F0; --acc-ink: #B3AEFF; --acc-soft: rgba(122,114,240,.18); --acc-soft2: rgba(122,114,240,.10);
+  --ok: #5BD08A; --ok-soft: rgba(91,208,138,.13);
+  --warn: #F2B35B; --warn-soft: rgba(242,179,91,.13);
+  --danger: #FF7A6E; --danger-fill: #D9443A; --danger-soft: rgba(255,122,110,.11); --danger-line: rgba(255,122,110,.28);
+  --ctl: #2E2E36; --ctl-line: rgba(255,255,255,.10); --ctl-shadow: 0 .5px 1px rgba(0,0,0,.4);
+  --seg-bg: rgba(255,255,255,.07); --seg-on: #45454F;
+  --sw-off: #3A3A43; --sw-knob: #F2F2F5;
+  --key-top: #34343D; --key-bot: #2B2B33; --key-line: rgba(255,255,255,.11); --key-drop: rgba(0,0,0,.55);
+  --focus: 0 0 0 3px rgba(122,114,240,.45);
+  --nav-on: rgba(122,114,240,.24); --nav-on-tx: #CFCBFF; --nav-hover: rgba(255,255,255,.05);
+  --code-bg: #1B1B21; --code-tx: #D9D8F2;
+  --scrim: rgba(0,0,0,.38);
+  --sheet-bg: #26262D;
+  --folder: #7A73EC;
+  --thumb-bg:#2B2B33; --overlay:rgba(0,0,0,.60); --on-overlay:#FFFFFF; --on-acc:#FFFFFF; --toast-bg:#ECECF1; --toast-tx:#18181D;
+}
+

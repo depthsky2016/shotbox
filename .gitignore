@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+build/
+dist/
+*.egg-info/
+.DS_Store
+# OCR 权重由 ensure_ocr_models.py 按 MANIFEST.json 下载，不进 git
+assets/ocr-models/*.onnx
+# 本机编译产物
+bin/shotbox-hotkey

@@ -1,0 +1,24 @@
+{
+  "_comment": "PP-OCRv6 small det/rec 模型清单，OCR 引擎路径解析（shotbox/ocr.py）与打包预检（ensure_ocr_models.py）共用。权重文件不进 git，由 ensure_ocr_models.py 按本清单下载并校验 sha256，下载地址是本仓库 GitHub Release models-ppocrv6-small 的资产。",
+  "generation": "PP-OCRv6_small",
+  "introduced": "2026-07-17",
+  "files": [
+    {
+      "name": "PP-OCRv6_det_small.onnx",
+      "role": "det（文字检测）",
+      "bytes": 9929594,
+      "sha256": "090f04abcd9d9a7498bc4ebf677e4cb9bdce1fe4197ddb7e529f1ef44e1ff94f",
+      "url": "https://github.com/depthsky2016/shotbox/releases/download/models-ppocrv6-small/PP-OCRv6_det_small.onnx",
+      "source": "ModelScope RapidOCR 官方 PP-OCRv6 small 检测模型"
+    },
+    {
+      "name": "PP-OCRv6_rec_small.onnx",
+      "role": "rec（文字识别）",
+      "bytes": 21234383,
+      "sha256": "6f327246b50388f3c176ae304bd95767ea6dc0c9ae92153ef8cbe210b3c14884",
+      "url": "https://github.com/depthsky2016/shotbox/releases/download/models-ppocrv6-small/PP-OCRv6_rec_small.onnx",
+      "source": "ModelScope RapidOCR 官方 PP-OCRv6 small 识别模型"
+    }
+  ],
+  "note": "cls（图像方向分类）不在本清单内，保留 rapidocr_onnxruntime 包自带的 ch_ppocr_mobile_v2.0_cls_infer.onnx。det/rec 缺失时的兜底是包自带的 PP-OCRv3，见 shotbox/ocr.py 顶部 docstring。"
+}

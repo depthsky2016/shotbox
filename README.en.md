@@ -1,0 +1,98 @@
+# Shotbox
+
+A Mac menu bar screenshot tool. After each capture it reads the text in the image on your Mac and gives the shot a title, so months later you can type one word you remember from the image and get the original back.
+
+[中文](README.md)
+
+![Shotbox library](https://box.gatheon.com/box-img/01-grid.webp)
+
+## What it does
+
+- Finds the original image. Every screenshot is run through text recognition locally and gets a title. Type a word you remember and the matching image comes back.
+- Pulls verification codes, amounts and order numbers out of the image as fields you can copy, so you do not retype them from a picture.
+- Scrolling capture. Press Option-Command-K, scroll a web page, chat or document, and the frames are stitched into one tall image.
+- A small card appears after each capture, so you can copy, annotate, save or discard it right away.
+- Opens a local-only MCP connection for AI clients such as Claude. A client can search your screenshots within the scope you grant, and nothing goes through a cloud relay.
+
+## Install
+
+- Website: https://box.gatheon.com
+- Homebrew: `brew install --cask gatheon-apps/tap/shotbox`
+- GitHub Releases: the Releases page of this repository
+
+Requires macOS 13 or later, on Apple silicon or Intel. The official build is notarized by Apple. The download is about 200 MB because it bundles the recognition models and a Python runtime.
+
+## Privacy
+
+- Text recognition runs on your Mac, works offline, and needs no account.
+- The official build sends anonymous usage statistics by default: counts of feature use, duration ranges and failure types. No screenshots, recognized text, titles or paths. You can turn it off in Settings.
+- A build you compile yourself sends no statistics unless you set an endpoint at build time.
+
+## Run and build from source
+
+You need macOS 13 or later, Python 3.14 (the pinned dependencies were verified on 3.14.5, and the MCP launcher script refers to the python3.14 directory), and the Xcode command line tools (`swiftc` compiles the hotkey helper).
+
+Run the unit tests:
+
+```bash
+python3.14 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements-dev.txt
+python -m unittest discover -s tests -p "test_*.py"
+```
+
+Scripts in `tests/` whose names start with `e2e_` open windows, capture the screen or simulate input. Run those by hand on a real desktop; they are not part of the command above.
+
+Run from source:
+
+```bash
+pip install -r requirements-runtime.txt
+python ensure_ocr_models.py     # download and verify the OCR models (about 30 MB)
+swiftc -O hotkey/main.swift -o bin/shotbox-hotkey
+python run.py                   # a menu bar icon appears; the UI is at http://127.0.0.1:5176/
+```
+
+The models are the detection and recognition ONNX files of PP-OCRv6 small. Their URLs and sha256 sums are in `assets/ocr-models/MANIFEST.json`, and `ensure_ocr_models.py` downloads them.
+
+Build the app:
+
+```bash
+./build.sh
+```
+
+The result is `dist/Shotbox.app`. The script creates a venv, installs dependencies, compiles the hotkey helper, downloads the models, packages with py2app and signs ad hoc. Set `CODESIGN_IDENTITY` to use your own signing identity. It does not install into /Applications and does not register a login item.
+
+A self-built app differs from the official one in a few ways:
+
+- No auto-update. Sparkle is only configured when both `SHOTBOX_FEED_URL` and `SHOTBOX_SU_PUBLIC_KEY` are set, and you add Sparkle.framework to the app yourself.
+- The default Bundle ID is `dev.local.shotbox`, which differs from the official build, so macOS treats them as different apps. Screen Recording, Accessibility and similar permissions must be granted again for your build, and again after each rebuild when signing ad hoc. Use `SHOTBOX_BUNDLE_ID` to choose another value.
+- No anonymous statistics. To point at your own collector, set `SHOTBOX_TELEMETRY_ENDPOINT` and `SHOTBOX_OPTIN_ENDPOINT`.
+- The login item label follows the Bundle ID (read from the app's Info.plist when packaged, the default when run from source). Only the pasteboard names in the end-to-end tests and a few comments still carry the official identifier; they do not affect use.
+
+On first run macOS asks for Screen Recording (the built-in shutter and scrolling capture need it) and Accessibility (prompted when a feature needs it). Passively watching screenshot files needs no Screen Recording permission.
+
+Data is stored in `~/Library/Application Support/Shotbox`.
+
+## Layout
+
+```
+shotbox/            app source (Python): capture, recognition, storage, search UI, settings, MCP
+shotbox/ui/         HTML / CSS / JS for the settings page
+hotkey/main.swift   global hotkey helper (Swift)
+bin/                two launcher scripts bundled into the app (shotbox-mcp, shotbox-ai-plugin)
+assets/             icons, menu bar icon, OCR model manifest
+tests/              unit tests and end-to-end scripts
+run.py              start from source
+setup.py            py2app configuration
+build.sh            one-step build script
+ensure_ocr_models.py  model download and verification
+install.sh          installs the latest official release from its update feed
+```
+
+## License
+
+The source code is released under the MIT License, see [LICENSE](LICENSE). The name and icons of Shotbox are not covered by it, see [TRADEMARK.md](TRADEMARK.md). Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
+## Feedback
+
+Open an issue in this repository, or write to shotbox@gatheon.com.

@@ -1,0 +1,2 @@
+# 兼容旧安装命令：等同于当前 runtime 依赖。
+-r requirements-runtime.txt

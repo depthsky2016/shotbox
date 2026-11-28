@@ -1,0 +1,10 @@
+#!/bin/sh
+# Start the Shotbox Personal Input MCP server from an installed app bundle.
+# Configure this exact command in any MCP-compatible AI client, with
+# SHOTBOX_CONTEXT_TOKEN injected into the client-specific environment.
+set -eu
+RESOURCE_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+APP_CONTENTS="$(CDPATH= cd -- "$RESOURCE_DIR/.." && pwd)"
+BUNDLE_SITE="$APP_CONTENTS/Resources/lib/python3.14"
+export PYTHONPATH="$BUNDLE_SITE${PYTHONPATH:+:$PYTHONPATH}"
+exec "$APP_CONTENTS/MacOS/python" -m shotbox.ai_mcp "$@"

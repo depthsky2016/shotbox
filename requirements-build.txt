@@ -1,0 +1,4 @@
+# 发布构建环境：runtime + py2app 打包工具。
+-r requirements-runtime.txt
+py2app==0.28.10
+setuptools==82.0.1
