@@ -89,6 +89,11 @@ ensure_ocr_models.py  模型下载与校验
 install.sh          读取官方更新清单并安装最新版的脚本
 ```
 
+## 同一个开发者的其他 Mac 工具
+
+- [Zapthen](https://github.com/depthsky2016/zapthen)：按住右键 0.3 秒叫出面板，搜 App、算算式、翻剪贴板，选中文字旁边有翻译和问 AI。免费，小工具开源。
+- [Filewise](https://filewise.gatheon.com)：会读文件内容的文件管理器，把「下载 (3).pdf」改成看得懂的名字。免费。
+
 ## 许可
 
 源码以 MIT 许可发布，见 [LICENSE](LICENSE)。Shotbox 的名称与图标不随 MIT 授权，见 [TRADEMARK.md](TRADEMARK.md)。第三方组件的许可见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。

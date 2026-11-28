@@ -89,6 +89,11 @@ ensure_ocr_models.py  model download and verification
 install.sh          installs the latest official release from its update feed
 ```
 
+## More Mac tools by the same developer
+
+- [Zapthen](https://github.com/depthsky2016/zapthen): hold the right mouse button to open a launcher panel, with a text-selection action bar and clipboard history. Free; its small tools are open source.
+- [Filewise](https://filewise.gatheon.com/en/): a file manager that reads file contents and suggests readable names. Free.
+
 ## License
 
 The source code is released under the MIT License, see [LICENSE](LICENSE). The name and icons of Shotbox are not covered by it, see [TRADEMARK.md](TRADEMARK.md). Third-party components are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
