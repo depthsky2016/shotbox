@@ -85,6 +85,10 @@ _ALLOWED_EVENTS = {
     #   empty_state_shown(extra=<screen>) 某屏因无数据显示空态
     #   client_crash(extra=<异常类型 slug>) 未捕获异常，不含消息/堆栈
     "flow_result", "permission_result", "empty_state_shown", "client_crash",
+    # 2026-11-29 家族导流卡（设置 → 通用 顶部）：extra=<目标 key>.<top|bottom>.<primary|more>，无任何内容
+    #   family_impression 展示（主卡每次打开设置记一次；展开「全部作品」后其余各记一次）
+    #   family_click 点击（右键「不再显示」不计）
+    "family_impression", "family_click",
 }
 
 # extra 受控字符集：只许枚举/桶/slug 这类短串，过不了就丢（绝不发自由文本）
@@ -316,6 +320,22 @@ _CRASH_SLUG_RE = re.compile(r"[^A-Za-z0-9._-]")
 
 _crash_hooks_installed = False
 _crash_hooks_lock = threading.Lock()
+
+
+_FAMILY_TARGET_RE = re.compile(r"^[a-z0-9-]{1,20}$")
+
+
+def track_family(kind, target, slot, primary):
+    """家族导流卡的展示 / 点击：kind 只许 family_impression / family_click；
+    target 必须是登记表 key 的形状、slot 只许 top / bottom，否则整条丢。自身绝不抛异常。"""
+    try:
+        if kind not in ("family_impression", "family_click"):
+            return
+        if not isinstance(target, str) or not _FAMILY_TARGET_RE.match(target) or slot not in ("top", "bottom"):
+            return
+        track(kind, extra="%s.%s.%s" % (target, slot, "primary" if primary else "more"))
+    except Exception:
+        pass
 
 
 def track_flow(flow, ok, reason=None, ms=0):

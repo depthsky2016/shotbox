@@ -1277,6 +1277,55 @@ def api_open_url():
     return jsonify({"ok": True})
 
 
+# —— 家族导流标准卡（设置 → 通用 顶部；逻辑在 family.py，规则与设计见该文件头） ——
+_FAMILY = None
+_FAMILY_LOCK = threading.Lock()
+
+
+def _family():
+    """惰性建服务：缓存 DATA/family，兜底表随包；公开副本不联网取表，只读随包登记表。"""
+    global _FAMILY
+    with _FAMILY_LOCK:
+        if _FAMILY is None:
+            from . import family as _fam, telemetry as _tel
+            _FAMILY = _fam.make_service(
+                config.DATA / "family", track=_tel.track_family,
+                open_url=lambda u: HOOKS["open_url"](u) if HOOKS.get("open_url") else None,
+                remote_enabled=False,
+                preview_ignore=lambda: bool(config.load_config().get("family_preview_ignore_installed")))
+        return _FAMILY
+
+
+@app.route("/api/family")
+def api_family():
+    """当前该显示哪一款（没有可显示的就 pick=null，整块不出现）。顺带在后台尝试取表（每天至多一次）。"""
+    svc = _family()
+    svc.refresh_async()
+    p = svc.current_pick()
+    from . import family as _fam
+    # refreshing：后台还在取表 / 下图标。取完不会自己刷新界面，所以没挑出来时前端凭它再读几次（冷启动首开就能看到卡）
+    return jsonify({"ok": True, "pick": p, "lang": _fam.language_class(_fam.ui_language()), "refreshing": svc.refreshing})
+
+
+@app.route("/api/family/icon/<key>")
+def api_family_icon(key):
+    f = _family().icon_path(key)
+    if f is None or not f.exists():
+        abort(404)
+    return Response(f.read_bytes(), content_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@app.route("/api/family/event", methods=["POST"])
+def api_family_event():
+    """设置页上报：appeared（出现一次）/ expanded（展开全部作品）/ click（点了某款，由服务端按自己挑的链接打开）/ dismiss。"""
+    body = request.get_json(silent=True) or {}
+    ev, key = body.get("event"), str(body.get("key") or "")
+    svc = _family()
+    ok = {"appeared": lambda: svc.note_appeared(), "expanded": lambda: svc.note_expanded(),
+          "click": lambda: svc.click(key, body.get("primary") if isinstance(body.get("primary"), bool) else None), "dismiss": lambda: svc.dismiss(key)}.get(ev, lambda: False)()
+    return jsonify({"ok": bool(ok)})
+
+
 @app.route("/api/check-update", methods=["POST"])
 def api_check_update():
     """手动触发 Sparkle 检查更新（设置页「检查更新」按钮）。"""

@@ -257,6 +257,13 @@ input,.code,.path{-webkit-user-select:text;user-select:text}
 .prod .lbl{font-weight:600}
 .prod .sub{margin-top:1px}
 
+.fam .fam-ic{width:32px;height:32px;flex:none;border-radius:7px;box-shadow:0 0 0 .5px rgba(0,0,0,.14)}
+.fam-more .lbl{font-size:var(--fs-sub);color:var(--tx2)}
+.chev{display:inline-block;width:7px;height:7px;border-right:1.6px solid var(--tx3);border-bottom:1.6px solid var(--tx3);transform:rotate(45deg) translate(-2px,-2px);transition:transform .15s ease}
+.chev.up{transform:rotate(-135deg) translate(-2px,-2px)}
+.fam-menu{position:fixed;z-index:50;min-width:132px;padding:4px;border-radius:8px;background:var(--card);border:1px solid var(--sep);box-shadow:0 6px 24px rgba(0,0,0,.18)}
+.fam-menu button{appearance:none;-webkit-appearance:none;border:0;background:none;width:100%;text-align:left;padding:7px 10px;border-radius:5px;color:var(--tx);font:inherit}
+.fam-menu button:hover,.fam-menu button:focus-visible{outline:none;background:var(--acc-soft2)}
 .loading{padding:28px 0;text-align:center;font-size:var(--fs-sub);color:var(--tx3)}
 
 @media (prefers-reduced-motion: reduce){

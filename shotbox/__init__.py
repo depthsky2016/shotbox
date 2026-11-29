@@ -3,7 +3,7 @@
 被动截图保存层：不自造快门，坐在所有截图工具下面，
 把你用主流方式截的图自动 OCR + 富化 + 入库，变成可搜索的资产。
 """
-__version__ = "0.12.2"
+__version__ = "0.12.4"
 
 import os as _os
 import sys as _sys

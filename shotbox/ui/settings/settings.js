@@ -74,6 +74,7 @@
     wseq: 0,                         // 写入序号：任何非 GET 请求开始、结束各 +1；读请求发出到返回之间变了，这次读的结果可能是旧值，丢弃
     refreshBusy: false, refreshQueued: false,   // 刷新去重：上一轮没回来不再发下一轮
     hkNote: [],                      // 恢复默认时被先停用的快捷键（与片段撞键），在快捷键页提示
+    family: undefined, famLang: 'zh', famOpen: false, famCounted: false, famReload: false,   // 家族导流卡：undefined 未读，null 没有可显示的
   };
 
   const READ_TIMEOUT_MS = 15000;   // 读请求最多等这么久：卡住的读不能让「上一轮没回来」的去重永远生效
@@ -185,6 +186,31 @@
     `<div class="section">${h ? `<div class="sec-h">${h}</div>` : ''}<div class="card">${body}</div>${foot ? `<div class="foot">${foot}</div>` : ''}</div>`;
   const pill = (cls, text) => `<span class="pill ${cls}"><i></i>${text}</span>`;
 
+  /* ================= 家族导流标准卡（设置 → 通用 第一屏顶部） ================= */
+  // 逻辑与规则在 shotbox/family.py；这里只画。文案不出现「推荐」「热门」「限时」，不加角标红点。右键（或菜单键）有「不再显示」。
+  const FAM_TXT = {
+    zh: { title: '作者的其他作品', all: '全部作品', dismiss: '不再显示' },
+    en: { title: 'More by the same developer', all: 'All apps', dismiss: 'Don’t show again' },
+  };
+  function famRow(e) {
+    return `<button class="row row-link fam" data-act="fam-open" data-key="${esc(e.key)}" data-primary="${e.is_primary ? 1 : 0}" data-f="x:fam:${esc(e.key)}">`
+      + `<img class="fam-ic" src="/api/family/icon/${encodeURIComponent(e.key)}" alt="" width="32" height="32">`
+      + `<div class="text"><div class="lbl">${esc(e.name)}</div><div class="sub">${esc(e.card_line || e.tagline)}</div></div>`
+      + `<div class="ctl"><span class="ext">${IC.ext}</span></div></button>`;
+  }
+  function famHTML() {
+    const f = S.family;
+    if (!f) return '';
+    const T = FAM_TXT[S.famLang] || FAM_TXT.zh;
+    let body = famRow(f.primary);
+    if (f.others && f.others.length) {
+      body += `<button class="row row-link fam-more" data-act="fam-more" aria-expanded="${S.famOpen}" data-f="x:fam:more"><div class="text"><div class="lbl">${T.all}</div></div>`
+        + `<div class="ctl"><span class="chev${S.famOpen ? ' up' : ''}" aria-hidden="true"></span></div></button>`;
+      if (S.famOpen) body += f.others.map(famRow).join('');
+    }
+    return section(T.title, body);
+  }
+
   /* ================= 页面：通用 ================= */
   function pgGeneral() {
     const s = S.s, on = !s.paused, dirs = s.watch_dirs || [];
@@ -220,7 +246,7 @@
       + row({ k: 'clipboard_text_enabled', lbl: '保存复制过的文字', sub: '在「剪贴板 · 片段」里搜索和再次粘贴', ctl: sw(textOn, 'clipboard_text_enabled') })
       + `<div class="sub-row${textOn ? '' : ' muted'}"><div class="sub" style="margin:0">不保存以下敏感内容</div><div class="chips">${chips}</div>`
       + `${exErr ? `<div class="row-err" role="alert">${esc(exErr)}</div>` : ''}</div>`);
-    return top + dirsCard + clip;
+    return famHTML() + top + dirsCard + clip;
   }
 
   /* ================= 页面：截图 ================= */
@@ -405,7 +431,7 @@
   const PAGE_FN = { general: pgGeneral, capture: pgCapture, keys: pgKeys, ai: pgAI, privacy: pgPrivacy, about: pgAbout };
 
   /* ================= 渲染 ================= */
-  const stateSig = () => JSON.stringify([S.s, S.ai, S.ocr, S.perms]);
+  const stateSig = () => JSON.stringify([S.s, S.ai, S.ocr, S.perms, S.family, S.famOpen]);
 
   function focusSig(container) {
     const el = document.activeElement;
@@ -473,7 +499,18 @@
     const r = await apiRead('/api/ocr-rebuild/status');
     if (r.ok && (!r.stale || !S.ocr)) S.ocr = r.data;
   }
+  // 家族导流卡：进设置 / 窗口重新显示时读一次（不跟 5 秒轮询）；出现一次记一次展示，没有可显示的作品就整块不出现
+  async function loadFamily() {
+    const r = await api('/api/family');
+    S.family = r.ok ? (r.data.pick || null) : null;
+    S.famLang = (r.data && r.data.lang) || 'zh';
+    S.famReload = false;
+    // 冷启动：后台正在取表 / 下图标时还挑不出来，隔 3 秒再读，最多 10 次（取完不会自己刷新界面）
+    if (!S.family && r.ok && r.data.refreshing && (S.famRetry || 0) < 10) { S.famRetry = (S.famRetry || 0) + 1; setTimeout(() => { S.famReload = true; refresh(true); }, 3000); }
+    if (S.family && !S.famCounted) { S.famCounted = true; api('/api/family/event', 'POST', { event: 'appeared' }); }
+  }
   async function loadPageData(withPerms) {
+    if (S.page === 'general' && (S.family === undefined || S.famReload)) await loadFamily();
     if (S.page === 'ai') await loadAI();
     if (S.page === 'privacy') await Promise.all([withPerms ? loadPerms() : null, loadOcr()]);
   }
@@ -852,6 +889,34 @@
     setTimeout(() => { S.updating = false; if (S.page === 'about') render(); }, 2000);
   };
   ACT['open-url'] = async (el) => { await api('/api/open-url', 'POST', { url: el.dataset.url }); };
+  ACT['fam-open'] = async (el) => { await api('/api/family/event', 'POST', { event: 'click', key: el.dataset.key, primary: el.dataset.primary === '1' }); };   // 链接由服务端按自己挑的那份打开，不信前端
+  ACT['fam-more'] = (el) => {
+    S.famOpen = !S.famOpen;
+    if (S.famOpen) api('/api/family/event', 'POST', { event: 'expanded' });
+    render();
+  };
+  function famMenuClose() { const m = $('#fam-menu'); if (m) m.remove(); }
+  document.addEventListener('contextmenu', (e) => {
+    const el = e.target.closest && e.target.closest('.fam[data-key]');
+    famMenuClose();
+    if (!el) return;
+    e.preventDefault();
+    const T = FAM_TXT[S.famLang] || FAM_TXT.zh, key = el.dataset.key;
+    const m = document.createElement('div');
+    m.id = 'fam-menu'; m.className = 'fam-menu'; m.setAttribute('role', 'menu');
+    m.style.left = Math.min(e.clientX, window.innerWidth - 150) + 'px'; m.style.top = Math.min(e.clientY, window.innerHeight - 44) + 'px';
+    m.innerHTML = `<button role="menuitem" data-act="fam-dismiss" data-key="${esc(key)}">${esc(T.dismiss)}</button>`;
+    document.body.appendChild(m);
+    m.querySelector('button').focus({ preventScroll: true });
+  });
+  document.addEventListener('click', () => { famMenuClose(); }, true);
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') famMenuClose(); }, true);
+  ACT['fam-dismiss'] = async (el) => {
+    famMenuClose();
+    await api('/api/family/event', 'POST', { event: 'dismiss', key: el.dataset.key });
+    await loadFamily();
+    render();
+  };
   ACT.reload = async () => { await refresh(true); };
 
   ACT['sheet-close'] = () => {
@@ -953,7 +1018,7 @@
   });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) cancelConflict(); else refresh(true);
+    if (document.hidden) cancelConflict(); else { S.famCounted = false; S.famReload = true; refresh(true); }
     syncTimers();
   });
 
