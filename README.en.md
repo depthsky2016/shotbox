@@ -1,6 +1,6 @@
 # Shotbox
 
-A Mac menu bar screenshot tool. After each capture it reads the text in the image on your Mac and gives the shot a title, so months later you can type one word you remember from the image and get the original back.
+A Mac menu bar screenshot tool. After each capture it reads the text in the image on your Mac and gives the shot a title, so months later you can type one word you remember from the image and get the original back. Website and download: [box.gatheon.com](https://box.gatheon.com/en/).
 
 [中文](README.md)
 
