@@ -20,7 +20,7 @@ A Mac menu bar screenshot tool. After each capture it reads the text in the imag
 - Homebrew: `brew install --cask gatheon-apps/tap/shotbox`
 - GitHub Releases: the Releases page of this repository
 
-Requires macOS 13 or later, on Apple silicon or Intel. The official build is notarized by Apple. The download is about 200 MB because it bundles the recognition models and a Python runtime.
+Requires macOS 13 or later on an Apple silicon Mac (M1 or newer); Intel Macs are not supported yet. The official build is notarized by Apple. The download is about 200 MB because it bundles the recognition models and a Python runtime.
 
 ## Privacy
 
