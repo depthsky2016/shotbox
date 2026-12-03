@@ -4,6 +4,12 @@ English: A Mac menu bar screenshot tool. It reads the text in each capture on yo
 
 Mac 菜单栏截图工具。截图后在本机识别图里的字、自动起标题，之后记得图里的一个词，就能把原图搜回来。官网与下载：[box.gatheon.com](https://box.gatheon.com)。
 
+<p align="center">
+  <a href="https://box.gatheon.com/?ct=github-shotbox-badge"><img src="https://img.shields.io/badge/%E5%AE%98%E7%BD%91-box.gatheon.com-5A52D9?style=for-the-badge&logo=safari&logoColor=white" height="40" alt="官网: box.gatheon.com"></a>
+  &nbsp;
+  <a href="https://github.com/depthsky2016/shotbox/releases/latest"><img src="https://img.shields.io/badge/%E4%B8%8B%E8%BD%BD-%E5%85%8D%E8%B4%B9%20%C2%B7%20Mac-1F1A13?style=for-the-badge&logo=apple&logoColor=white" height="40" alt="下载"></a>
+</p>
+
 ![Shotbox 截图库](https://box.gatheon.com/box-img/01-grid.webp)
 
 ## 它做什么
