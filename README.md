@@ -2,7 +2,7 @@
 
 English: A Mac menu bar screenshot tool. It reads the text in each capture on your Mac, so later you can type one word you remember and get the original back. [Read in English](README.en.md)
 
-Mac 菜单栏截图工具。截图后在本机识别图里的字、自动起标题，之后记得图里的一个词，就能把原图搜回来。
+Mac 菜单栏截图工具。截图后在本机识别图里的字、自动起标题，之后记得图里的一个词，就能把原图搜回来。官网与下载：[box.gatheon.com](https://box.gatheon.com)。
 
 ![Shotbox 截图库](https://box.gatheon.com/box-img/01-grid.webp)
 
