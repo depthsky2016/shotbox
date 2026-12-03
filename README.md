@@ -20,7 +20,7 @@ Mac 菜单栏截图工具。截图后在本机识别图里的字、自动起标�
 - Homebrew：`brew install --cask gatheon-apps/tap/shotbox`
 - GitHub Releases：本仓库的 Releases 页面
 
-要求 macOS 13 或更新，Apple 芯片和 Intel 都支持。官方安装包已经过 Apple 公证。安装包约 200 MB，因为里面带了文字识别模型和 Python 运行环境。
+要求 macOS 13 或更新，仅支持 Apple 芯片的 Mac（M1 及以后），暂不支持 Intel Mac。官方安装包已经过 Apple 公证。安装包约 200 MB，因为里面带了文字识别模型和 Python 运行环境。
 
 ## 隐私
 
