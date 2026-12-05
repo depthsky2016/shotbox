@@ -14,7 +14,7 @@ A Mac menu bar screenshot tool. After each capture it reads the text in the imag
   <a href="https://github.com/depthsky2016/shotbox/releases/latest"><img src="https://img.shields.io/badge/Download-Free%20%C2%B7%20Mac-1F1A13?style=for-the-badge&logo=apple&logoColor=white" height="40" alt="Download"></a>
 </p>
 
-![Shotbox library](https://box.gatheon.com/box-img/01-grid.webp)
+![Shotbox library](https://box.gatheon.com/box-img/01-grid-en.webp)
 
 ## What it does
 
