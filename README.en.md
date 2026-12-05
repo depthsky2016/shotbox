@@ -95,10 +95,13 @@ ensure_ocr_models.py  model download and verification
 install.sh          installs the latest official release from its update feed
 ```
 
-## More Mac tools by the same developer
+## About the developer
 
-- [Zapthen](https://github.com/depthsky2016/zapthen): hold the right mouse button to open a launcher panel, with a text-selection action bar and clipboard history. Free; its small tools are open source.
-- [Filewise](https://github.com/depthsky2016/filewise): a file manager that reads file contents and suggests readable names. Free and open source.
+I have a day job and build products with AI in the two hours I get each evening. I write down how it all works at [Side Giants](https://sidegiants.com/en/?ref=github-shotbox). More tools and recent posts are on [my GitHub profile](https://github.com/depthsky2016).
+
+- [Filewise](https://github.com/depthsky2016/filewise): renames files by what is inside them, on-device. An open-source Hazel alternative that needs no rules.
+- [Zapthen](https://github.com/depthsky2016/zapthen): hold the right mouse button to open a panel that searches apps, does quick math and browses the clipboard.
+- [Freshen](https://github.com/depthsky2016/freshen): checks every app on your Mac for updates at once, installs them in one click and keeps the old version for 3 days.
 
 ## License
 
