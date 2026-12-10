@@ -103,6 +103,8 @@ install.sh          读取官方更新清单并安装最新版的脚本
 
 我白天社畜，晚上和 AI 一起做产品，留给产品的只有晚上两个小时。这一路怎么做的，我都记录在[业余巨头](https://sidegiants.com/?ct=github-shotbox)；其他工具和最近在写的东西，在[我的 GitHub 主页](https://github.com/depthsky2016)。
 
+加作者[微信](https://sidegiants.com/wx?p=shotbox&s=github) sidegiants，送一款 App 的永久版，有问题也直接找我。
+
 - [Filewise](https://github.com/depthsky2016/filewise)：在本机读懂文件内容，把「下载 (3).pdf」改成看得懂的名字，不用写规则。
 - [Zapthen](https://github.com/depthsky2016/zapthen)：按住右键 0.3 秒叫出面板，搜 App、算算式、翻剪贴板。
 - [常新](https://github.com/depthsky2016/freshen)：一次查完 Mac 上所有 App 的更新，点一下装好，旧版留 3 天可还原。
