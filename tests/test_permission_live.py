@@ -237,7 +237,7 @@ class _SyncThread:
 
 
 class TestStartGate(_GuideCase):
-    def _start(self, live, **kw):
+    def _start(self, live, granted=False, active=None, **kw):
         sessions = []
 
         class _Sess:
@@ -258,10 +258,30 @@ class TestStartGate(_GuideCase):
                 sessions.append(("begin_selection",))
         with patch.object(cs.permissions, "live_check", return_value=live) as lc, \
                 patch.object(cs, "_ScrollSession", _Sess), \
-                patch.object(cs, "_active", return_value=None), \
+                patch.object(cs, "_active", side_effect=lambda: active if sessions else None), \
+                patch.dict(capture_shutter._PREFLIGHT,
+                           {"ok_until": 0.0, "revoked": False, "granted": granted}), \
                 patch.object(cs.threading, "Thread", _SyncThread):
             cs.start(**kw)
         return sessions, lc
+
+    def test_confirmed_grant_opens_before_probe_returns(self):
+        order = []
+        real = cs.mainthread.on_main.side_effect
+        with patch.object(cs, "screen_live", side_effect=lambda: order.append("probe") or True), \
+                patch.object(cs.mainthread, "on_main",
+                             side_effect=lambda fn: order.append("open") or real(fn)):
+            sessions, _ = self._start(True, granted=True)
+        self.assertEqual(order, ["open", "probe"], "确认过授权后先出框选，不等探针")
+        self.assertEqual([x[0] for x in sessions], ["setup", "begin_selection"])
+
+    def test_late_revocation_ends_session_and_opens_guide(self):
+        ended = []
+        active = type("S", (), {"finish": lambda self, ok, why: ended.append((ok, why))})()
+        self._start(False, granted=True, active=active, rect=RECT, auto=True)
+        self.assertEqual(ended, [(False, "permission")])
+        self.assertEqual(len(_FakeGuide.instances), 1)
+        cs.telemetry.track_flow.assert_not_called()
 
     def test_revoked_screen_recording_blocks_and_opens_guide(self):
         sessions, lc = self._start(False, on_done="ON_DONE", rect=RECT, auto=True)
@@ -352,6 +372,40 @@ class TestScreenHandoffFromFirstFrame(_GuideCase):
         self.assertIsNone(s.saved_path)
         g.on_granted()
         self.write_pending.assert_called_once_with(RECT, auto=True)
+
+
+class TestAccessPrefetch(unittest.TestCase):
+    def test_first_ask_never_waits_then_asks_live(self):
+        gate = threading.Event()
+
+        class Sc:
+            calls = 0
+
+            def live_available(self):
+                Sc.calls += 1
+                if Sc.calls == 1:
+                    gate.wait(2.0)
+                return False
+        p = cs._AccessPrefetch(Sc())
+        self.assertIsNone(p(), "探针没回来：照常开滚")
+        gate.set()
+        self.assertIs(p(), False, "两个方向都不动时现查，撤销要看得到")
+
+    def test_scroller_grant_is_sticky_until_live_says_revoked(self):
+        class Q:
+            n = 0
+
+            def CGPreflightPostEventAccess(self):
+                Q.n += 1
+                return True
+        sc = se.CGScroller.__new__(se.CGScroller)
+        sc._q = Q()
+        with patch.object(se.CGScroller, "granted", False):
+            self.assertTrue(sc.available() and sc.available())
+            self.assertEqual(Q.n, 1)
+            with patch.object(permissions, "live_check", return_value=False):
+                self.assertFalse(sc.live_available())
+            self.assertFalse(se.CGScroller.granted)
 
 
 class TestAccessGuidePollsLive(_GuideCase):

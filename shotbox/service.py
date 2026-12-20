@@ -5,6 +5,9 @@ LaunchAgent 直接跑打包后的 .app 可执行（/Applications/Shotbox.app，A
 
 关键：禁用开机自启 = 移除 plist 文件（下次登录不再起），但**不 bootout**，
 否则会杀掉当前正在运行的进程（当前进程就是这个 agent）。
+
+ProcessType=Interactive 必须写：不写时 launchd 按后台守护进程拉起（spawn type = daemon），
+优先级压到 20 并限流，普通前台 App 是 46；机器一忙，截图框要几秒才出来（2026-12-21 实测）。
 """
 import os
 import subprocess
@@ -26,6 +29,7 @@ _PLIST_BODY = f"""<?xml version="1.0" encoding="UTF-8"?>
   <array><string>{APP_EXE}</string></array>
   <key>EnvironmentVariables</key>
   <dict><key>PYTHONUTF8</key><string>1</string><key>LANG</key><string>en_US.UTF-8</string></dict>
+  <key>ProcessType</key><string>Interactive</string>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><dict><key>SuccessfulExit</key><false/></dict>
   <key>LimitLoadToSessionType</key><string>Aqua</string>
@@ -51,6 +55,26 @@ def enable() -> bool:
         # plist 已经写好，下次登录照常拉起；这次 bootstrap 卡住就不等了（调用方不能被它拖住）
         print("[shotbox] launchctl bootstrap timed out", flush=True)
     return True
+
+
+def upgrade_plist() -> bool:
+    """老版本写下的 plist 没有 ProcessType：启动时换成新内容，下次登录生效
+    （不重新加载：那会杀掉当前进程）。没开自启的不碰。返回是否改写。"""
+    try:
+        with open(PLIST, encoding="utf-8") as f:
+            if "<key>ProcessType</key>" in f.read():
+                return False
+        tmp = PLIST + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            f.write(_PLIST_BODY)
+        os.replace(tmp, PLIST)
+        print("[shotbox] autostart plist upgraded (ProcessType=Interactive)", flush=True)
+        return True
+    except FileNotFoundError:
+        return False
+    except (OSError, UnicodeDecodeError) as e:
+        print("[shotbox] autostart plist upgrade failed:", e, flush=True)
+        return False
 
 
 def disable() -> bool:

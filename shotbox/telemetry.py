@@ -89,6 +89,9 @@ _ALLOWED_EVENTS = {
     #   family_impression 展示（主卡每次打开设置记一次；展开「全部作品」后其余各记一次）
     #   family_click 点击（右键「不再显示」不计）
     "family_impression", "family_click",
+    # 2026-12-07 首胜读数：新装设备第一张截图入库（每台只一次；升级前库里已有图的设备不发）
+    #   first_capture(extra=file|shutter|clipboard|scan) 来源：被动收录 / 自有快门 / 剪贴板 / 首启扫描旧图
+    "first_capture",
 }
 
 # extra 受控字符集：只许枚举/桶/slug 这类短串，过不了就丢（绝不发自由文本）

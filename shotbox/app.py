@@ -14,7 +14,7 @@ import urllib.request
 import rumps
 
 from . import db, config, overlay, web, window, mainthread, capture_shutter, capture_scroll, actions, clipboard_store
-from . import telemetry, onboarding, updater, pin, editor, palette_window, notify, logheal, capture_area, permissions
+from . import telemetry, onboarding, updater, pin, editor, palette_window, notify, logheal, capture_area, permissions, service
 from .context import ForegroundTracker
 from .capture import Watcher
 from .capture_clipboard import ClipboardWatcher
@@ -505,6 +505,7 @@ class Shotbox(rumps.App):
         # 预热框选覆盖层冷路径（首次建面板 / 字体 / CG 截屏），冷启动后第一次截图不多等 ~90 ms
         try:
             capture_area.prewarm()
+            capture_shutter.prewarm()
         except Exception as e:
             print("[shotbox] area prewarm failed:", e, flush=True)
 
@@ -615,6 +616,7 @@ class Shotbox(rumps.App):
 
     def _startup_maintenance(self):
         """启动维护（后台、非 UI）：清回收站过期项 + 时间衰减过期验证码降 trash + 每日清理建议。"""
+        service.upgrade_plist()
         try:
             from . import decay
             db.purge_recycled(int(config.load_config().get("cleanup_days", 10)))
@@ -1075,6 +1077,7 @@ class Shotbox(rumps.App):
             return
 
         def _run():
+            capture_shutter.boost_thread()
             if delay:
                 time.sleep(delay)
             capture_shutter.take_shot(self.tracker, self.on_ingest, mode=mode, rect=rect,
@@ -1263,6 +1266,87 @@ class Shotbox(rumps.App):
                 self.refresh_count()
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # ———————————— 首启第 3 步：扫桌面旧截图 + 搜索示范（2026-12-07）————————————
+    DEMO_AFTER = 20          # 收进这么多张就先弹示范，剩下的接着在后台收
+    WAIT_PERMISSION_S = 300  # 点了「去授权」后最多等 5 分钟
+    WAIT_ONBOARDED_S = 600   # 引导的提示框还在屏上时不抢，最多等 10 分钟
+
+    def first_scan_demo(self, wait_permission=False):
+        """桌面能读之后当场扫描已有截图（新的先收），引导走完后用扫到的真实词弹一次搜索示范。
+
+        每台机器只做一次（config.first_scan_demo）；不授权就什么都不做，被动收录照常。"""
+        if config.load_config().get("first_scan_demo"):
+            return
+
+        def wait_for(cond, seconds):
+            deadline = time.time() + seconds
+            while not cond():
+                if time.time() > deadline:
+                    return False
+                time.sleep(1.5)
+            return True
+
+        def show_demo(word, added):
+            if not wait_for(lambda: config.load_config().get("onboarded"), self.WAIT_ONBOARDED_S):
+                print("[shotbox] first scan demo: 引导一直没走完，不弹示范", flush=True)
+                return
+            web.set_pending_find({
+                "q": word,
+                "hint": f"从你桌面的旧截图里读到「{word}」，已经帮你搜出来了。想找哪张，打一个记得的词就行。",
+            })
+            print(f"[shotbox] first scan demo: 已弹示范（已收 {added} 张）", flush=True)
+            window.show(source="demo")
+
+        def worker():
+            try:
+                if wait_permission and not wait_for(permissions.desktop_readable, self.WAIT_PERMISSION_S):
+                    print("[shotbox] first scan demo: 等桌面授权超时，不扫描", flush=True)
+                    return
+                if not wait_for(lambda: not self._scanning, 120):
+                    print("[shotbox] first scan demo: 另一轮扫描一直没结束，放弃", flush=True)
+                    return
+                with self._lock:
+                    if self._scanning or config.load_config().get("first_scan_demo"):
+                        return
+                    self._scanning = True
+                    config.update_config(lambda c: c.__setitem__("first_scan_demo", True))
+                texts, fired = [], []
+
+                def fire():
+                    if fired:
+                        return
+                    word, _n = scanmod.pick_demo_word(texts)
+                    if not word:
+                        return
+                    fired.append(word)
+                    threading.Thread(target=show_demo, args=(word, len(texts)), daemon=True).start()
+
+                def on_added(rec):
+                    if len(texts) < 400:
+                        texts.append(rec.get("ocr_text") or "")
+                    if len(texts) >= self.DEMO_AFTER:
+                        fire()
+
+                def prog(done, total, added):
+                    if total and (done == total or done % 25 == 0):
+                        txt = f"扫描中 {done}/{total} · 新增 {added}"
+                        mainthread.on_main(lambda t=txt: self._set_count(t))
+                try:
+                    res = scanmod.scan(progress=prog, tracker=self.tracker, newest_first=True,
+                                       origin="scan", on_added=on_added)
+                finally:
+                    self._scanning = False
+                    self.refresh_count()
+                print(f"[shotbox] first scan demo: 扫描完成 {res}", flush=True)
+                fire()
+                if not fired:
+                    overlay.show("桌面上没找到旧截图，之后截的图会自动收进来" if not res["added"]
+                                 else f"扫描完成 · 新增 {res['added']} 张")
+            except Exception as e:
+                print("[shotbox] first scan demo failed:", e, flush=True)
+
+        threading.Thread(target=worker, name="shotbox-first-scan", daemon=True).start()
 
     def toggle_pause(self, _sender):
         self.apply_pause(not self.paused)

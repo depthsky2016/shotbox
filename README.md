@@ -19,7 +19,7 @@ A Mac menu bar screenshot tool. After each capture it reads the text in the imag
 ## What it does
 
 - Finds the original image. Every screenshot is run through text recognition locally and gets a title. Type a word you remember and the matching image comes back.
-- Pulls verification codes, amounts and order numbers out of the image as fields you can copy, so you do not retype them from a picture.
+- Pulls verification codes, amounts, dates, phone numbers and URLs out of the image as fields you can copy, so you do not retype them from a picture.
 - Scrolling capture. Press Option-Command-K, scroll a web page, chat or document, and the frames are stitched into one tall image.
 - A small card appears after each capture, so you can copy, annotate, save or discard it right away.
 - Opens a local-only MCP connection for AI clients such as Claude. A client can search your screenshots within the scope you grant, and nothing goes through a cloud relay.

@@ -551,9 +551,16 @@ class CGScroller:
             pass
         return 1.0
 
+    # 本进程确认过一次「辅助功能已授权」就不再同步查：系统权限服务过载时这一查会卡几秒，
+    # 而且 begin_capture 在主线程调。撤销由活探针发现并清掉（live_available）。
+    granted = False
+
     def available(self):
+        if CGScroller.granted:
+            return True
         try:
-            return bool(self._q.CGPreflightPostEventAccess())
+            CGScroller.granted = bool(self._q.CGPreflightPostEventAccess())
+            return CGScroller.granted
         except Exception:
             return False
 
@@ -561,9 +568,12 @@ class CGScroller:
         """辅助功能活探针（子进程查，无进程内 TCC 缓存）：True / False / None（探针不可用）。"""
         try:
             from . import permissions
-            return permissions.live_check("accessibility")
+            r = permissions.live_check("accessibility")
         except Exception:
             return None
+        if r is not None:
+            CGScroller.granted = r
+        return r
 
     def request_access(self):
         try:

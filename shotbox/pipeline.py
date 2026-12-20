@@ -59,8 +59,80 @@ def is_own_export(path, now=None):
         return exp is not None and exp > now
 
 
+# —— 首胜读数（2026-12-07）：新装设备的第一张截图入库发一次 first_capture ——
+# 状态是库旁边的一个小文件 first_capture_state（pending / done），跟着库走（单测换了 DB_PATH 也就换了它）。
+# 第一次走到这里时按「库里有没有图」定：升级上来的老设备库里早有图 → done，永远不发；
+# 新装的第一张 → 发一次并置 done。全程持锁，并发入库也只发一条。
+_FIRST_LOCK = threading.Lock()
+_FIRST_DONE = {}         # 库路径 -> 已确认 done：之后每张图不再读文件
+FIRST_SOURCES = ("file", "shutter", "clipboard", "scan")
+
+
+def _first_state_path():
+    from . import config
+    return config.DB_PATH.parent / "first_capture_state"
+
+
+def _read_first_state():
+    try:
+        return _first_state_path().read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _write_first_state(v):
+    p = _first_state_path()
+    tmp = p.with_name(p.name + ".tmp")
+    tmp.write_text(v, encoding="utf-8")
+    os.replace(tmp, p)
+
+
+def _library_rows():
+    c = db.conn()
+    try:
+        return c.execute("SELECT COUNT(*) FROM screenshots").fetchone()[0]
+    finally:
+        c.close()
+
+
+def prime_first_capture():
+    """入库前调用：还没定过状态就按库里现有行数定一次（必须在插入第一张之前定，否则新装也会被判成老设备）。"""
+    key = str(_first_state_path())
+    if _FIRST_DONE.get(key):
+        return
+    with _FIRST_LOCK:
+        cur = _read_first_state()
+        if cur == "done":
+            _FIRST_DONE[key] = True
+            return
+        if cur == "pending":
+            return
+        state = "pending" if _library_rows() == 0 else "done"
+        _write_first_state(state)
+        _FIRST_DONE[key] = state == "done"
+
+
+def note_first_capture(source):
+    """入库成功后调用：pending 才发 first_capture（extra=来源），发完置 done。返回是否发了。"""
+    key = str(_first_state_path())
+    if _FIRST_DONE.get(key):
+        return False
+    src = source if source in FIRST_SOURCES else "file"
+    with _FIRST_LOCK:
+        if _read_first_state() != "pending":
+            return False
+        _write_first_state("done")
+        _FIRST_DONE[key] = True
+    try:
+        telemetry.track("first_capture", extra=src)
+    except Exception:
+        pass
+    return True
+
+
 def ingest(path: str, captured_epoch: float = None, tracker=None, route: str = "file",
-           source_app=None, window_title=None, context_source="none", url_host=None):
+           source_app=None, window_title=None, context_source="none", url_host=None,
+           origin=None):
     """成功返回 record dict；重复 / 无法读取返回 None。
 
     source_app=(bundle, name) 时直接用它作来源（自有快门在 spawn screencapture 前已抓好，
@@ -68,8 +140,14 @@ def ingest(path: str, captured_epoch: float = None, tracker=None, route: str = "
 
     window_title / context_source / url_host 为快门路可选透传：被动路一律 None / 'none'
     （守零权限红线，不取窗口标题/URL）。
+
+    origin：只给首胜遥测用的来源（首启扫描旧图传 "scan"），不写进库。
     """
     path = os.path.abspath(path)
+    try:
+        prime_first_capture()
+    except Exception as e:
+        print("[shotbox] first_capture prime failed:", e, flush=True)
 
     # 被动目录路与剪贴板图片路都认自家导出：快门截完复制到剪贴板前已登记字节，
     # 开了「剪贴板图片收录」时剪贴板那条路拿到的就是同一份 PNG，不能再入库一条
@@ -214,4 +292,9 @@ def ingest(path: str, captured_epoch: float = None, tracker=None, route: str = "
         telemetry.track("capture", extra=route)
     except Exception:
         pass
+    # 首胜读数：origin 只用于遥测（首启扫描旧图传 "scan"），不进库里的 capture_route
+    try:
+        note_first_capture(origin or route)
+    except Exception as e:
+        print("[shotbox] first_capture note failed:", e, flush=True)
     return rec

@@ -7,6 +7,8 @@ import json
 import os
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -380,7 +382,7 @@ class TestEngineRouting(unittest.TestCase):
         settings = config.normalize_capture_settings({"capture_engine": engine})
         with mock.patch.object(cs, "_source_context", return_value=ctx), \
                 mock.patch.object(cs, "_capture_settings", return_value=settings), \
-                mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0}), \
+                mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0, "revoked": False, "granted": False}), \
                 mock.patch.object(cs.permissions, "live_check", return_value=None), \
                 mock.patch.object(cs.permissions, "screen_recording_ok", return_value=granted), \
                 mock.patch.object(cs.capture_area, "unattended", return_value=unattended), \
@@ -424,7 +426,7 @@ class TestEngineRouting(unittest.TestCase):
         ft = mock.Mock()
         with mock.patch.object(cs, "_source_context", return_value=ctx), \
                 mock.patch.object(cs, "_capture_settings", return_value=settings), \
-                mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0}), \
+                mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0, "revoked": False, "granted": False}), \
                 mock.patch.object(cs.permissions, "live_check", return_value=live) as lc, \
                 mock.patch.object(cs.permissions, "screen_recording_ok", return_value=True) as inproc, \
                 mock.patch.object(cs.capture_area, "unattended", return_value=unattended), \
@@ -466,8 +468,80 @@ class TestEngineRouting(unittest.TestCase):
         m["inproc"].assert_called_once()
         m["overlay"].assert_called_once()
 
+    def _slow(self, value, inproc=True, revoked=False, granted=False):
+        """探针 0.6 s 才回（过载）；覆盖层替身停到探针回来。返回 (出框耗时, 出图次数, 引导窗)。"""
+        gate = threading.Event()
+        shown = []
+        t0 = time.perf_counter()
+
+        def slow_probe(_kind):
+            time.sleep(0.6)
+            return value
+
+        def overlay(*a, **kw):
+            shown.append(time.perf_counter() - t0)
+            gate.wait(1.0)
+            return {"kind": "region"}
+
+        ctx = {"source_app": None, "window_title": None, "context_source": "none"}
+        real = cs._screen_live
+
+        def live():
+            try:
+                return real()
+            finally:
+                threading.Timer(0.05, gate.set).start()
+        with mock.patch.object(cs, "_source_context", return_value=ctx), \
+                mock.patch.object(cs, "_capture_settings",
+                                  return_value=config.normalize_capture_settings({})), \
+                mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0, "revoked": revoked, "granted": granted}), \
+                mock.patch.object(cs, "_screen_live", side_effect=live), \
+                mock.patch.object(cs.permissions, "live_check", side_effect=slow_probe), \
+                mock.patch.object(cs.permissions, "screen_recording_ok", return_value=inproc), \
+                mock.patch.object(cs.capture_area, "unattended", return_value=False), \
+                mock.patch.object(cs.capture_area, "capture_interactive", side_effect=overlay), \
+                mock.patch.object(cs, "_after_capture", return_value={"id": 1}) as after, \
+                mock.patch.object(cs, "_open_screen_guide") as guide, \
+                mock.patch.object(cs.telemetry, "flow_timer", return_value=mock.Mock()), \
+                mock.patch.object(cs.telemetry, "track_permission"), \
+                mock.patch.object(cs.os, "makedirs"):
+            cs.take_shot(mode="region")
+        return shown, after, guide
+
+    def test_slow_probe_does_not_hold_overlay(self):
+        shown, after, guide = self._slow(True)
+        self.assertLess(shown[0], 0.5, "过载时探针慢，覆盖层不许跟着等")
+        after.assert_called_once()
+        guide.assert_not_called()
+
+    def test_confirmed_grant_never_queries_tcc_again(self):
+        with mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0, "revoked": False, "granted": True}), \
+                mock.patch.object(cs.permissions, "screen_recording_ok") as pf:
+            self.assertTrue(cs._screen_recording_ok())
+            pf.assert_not_called()
+
+    def test_confirmed_grant_skips_grace_and_still_catches_revocation(self):
+        shown, after, guide = self._slow(True, granted=True)
+        self.assertLess(shown[0], 0.12, "确认过授权后不该再等 LIVE_GRACE")
+        after.assert_called_once()
+        shown, after, guide = self._slow(False, granted=True)
+        after.assert_not_called()
+        guide.assert_called_once()
+
+    def test_slow_probe_revoked_discards_shot(self):
+        shown, after, guide = self._slow(False)
+        self.assertEqual(len(shown), 1)
+        after.assert_not_called()
+        guide.assert_called_once()
+
+    def test_known_revoked_or_inproc_denied_waits_for_probe(self):
+        for kw in ({"revoked": True}, {"inproc": False}):
+            shown, after, guide = self._slow(False, **kw)
+            self.assertEqual(shown, [], kw)
+            guide.assert_called_once()
+
     def test_live_value_refreshes_fallback_cache(self):
-        with mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0}):
+        with mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0, "revoked": False, "granted": False}):
             with mock.patch.object(cs.permissions, "live_check", return_value=True):
                 self.assertTrue(cs._screen_live())
             self.assertGreater(cs._PREFLIGHT["ok_until"], 0.0)
@@ -476,7 +550,7 @@ class TestEngineRouting(unittest.TestCase):
             self.assertEqual(cs._PREFLIGHT["ok_until"], 0.0, "撤销后缓存要清掉")
 
     def test_preflight_cache_only_caches_granted(self):
-        with mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0}):
+        with mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0, "revoked": False, "granted": False}):
             with mock.patch.object(cs.permissions, "screen_recording_ok",
                                    return_value=False) as pf:
                 self.assertFalse(cs._screen_recording_ok())
@@ -520,7 +594,7 @@ class TestAreaEngineStages(unittest.TestCase):
             mock.patch.object(cs, "_source_context", return_value=ctx),
             mock.patch.object(cs, "_capture_settings",
                               return_value=config.normalize_capture_settings({})),
-            mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0}),
+            mock.patch.dict(cs._PREFLIGHT, {"ok_until": 0.0, "revoked": False, "granted": False}),
             mock.patch.object(cs.permissions, "live_check", return_value=None),
             mock.patch.object(cs.permissions, "screen_recording_ok", return_value=True),
             mock.patch.object(cs.capture_area, "unattended", return_value=False),

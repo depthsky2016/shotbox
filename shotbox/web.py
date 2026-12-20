@@ -2639,7 +2639,9 @@ document.addEventListener('keydown',e=>{
     if(p&&(p.q||p.app)){
       S.q=p.q||'';$('#q').value=S.q;
       if(p.app){S.filter={type:'app',value:p.app}}else{S.filter={type:'all'}}
-      S.low=false;syncNav();loadItems();return true;
+      S.low=false;syncNav();loadItems();
+      if(p.hint){toast(p.hint);const e=$('#toast');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),8000)}  // 首启搜索示范：说清这个词是从哪来的
+      return true;
     }
   }catch(e){}
   return false;

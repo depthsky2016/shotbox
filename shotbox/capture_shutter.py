@@ -235,6 +235,7 @@ def finish_capture(path, source_app=None, window_title=None, context_source="non
             pass
     # 2) 立刻弹截后卡片（基于 path，不等 ingest/OCR）
     _present_card(path, origin_rect)
+    boost_thread(_QOS_DEFAULT)      # 卡片已弹，入库 / 识别文字不再占用户交互档
     # 3) 入库（来源用覆盖层出现之前抓的上下文；url_host=None）
     try:
         rec = pipeline.ingest(path, captured_epoch=time.time(),
@@ -285,7 +286,25 @@ def _source_context(tracker):
             "context_source": "cgwindow" if window_title else "none"}
 
 
-_PREFLIGHT = {"ok_until": 0.0}
+_PREFLIGHT = {"ok_until": 0.0, "revoked": False, "granted": False}
+
+_QOS_USER_INTERACTIVE = 0x21
+_QOS_DEFAULT = 0x15
+
+
+def boost_thread(qos=_QOS_USER_INTERACTIVE):
+    """把当前线程提到「用户交互」档：Python 线程默认档比界面线程低，整机忙时冻屏会排队。"""
+    try:
+        import ctypes
+        ctypes.CDLL(None).pthread_set_qos_class_self_np(
+            ctypes.c_uint(qos), ctypes.c_int(0))
+    except Exception:
+        pass
+
+
+# 活探针最多占用热路径多久。探针要起一个子进程：平时约 100 ms，整机过载时 2～4 s
+# （2026-12-21 实测负载 300 时覆盖层 10 s 才出来）。等不到就先冻屏出框，结果回来再核对。
+LIVE_GRACE = 0.15
 
 
 def _screen_live():
@@ -298,21 +317,71 @@ def _screen_live():
         live = None
     if live is True:
         _PREFLIGHT["ok_until"] = time.monotonic() + 120.0
+        _PREFLIGHT["revoked"] = False
+        _PREFLIGHT["granted"] = True
     elif live is False:
         _PREFLIGHT["ok_until"] = 0.0
+        _PREFLIGHT["revoked"] = True
+        _PREFLIGHT["granted"] = False
     return live
+
+
+class _LiveProbe:
+    """后台跑一次 _screen_live，不让热路径干等子进程。value：True / False / None（未回或不可用）。"""
+
+    def __init__(self):
+        self.value = None
+        self._done = threading.Event()
+        self._t0 = time.monotonic()
+        threading.Thread(target=self._run, name="shotbox-live-probe", daemon=True).start()
+
+    def _run(self):
+        try:
+            self.value = _screen_live()
+        finally:
+            self._done.set()
+
+    def settle(self):
+        """本进程确认过已授权就完全不等，选完区域再核对。否则从探针启动算起最多等 LIVE_GRACE；只有上次查到已撤销、或进程内值也说没授权时才等到底
+        （探针自带 2 s 超时）：这两种情况先出框没有意义。"""
+        if _PREFLIGHT["granted"]:
+            return self.value
+        if not self._done.wait(max(0.0, LIVE_GRACE - (time.monotonic() - self._t0))):
+            if _PREFLIGHT["revoked"] or not _screen_recording_ok():
+                self._done.wait(permissions.LIVE_TIMEOUT + 1.0)
+        return self.value
+
+
+def _blocked_by_revocation(ft):
+    """屏幕录制已撤销：不出图，打点 + 弹引导窗。"""
+    print("[shotbox] shutter blocked: screen recording revoked (live probe)", flush=True)
+    telemetry.track_permission("screen_recording", "denied")
+    ft.finish(False, "permission")
+    if not capture_area.unattended():
+        _open_screen_guide()
 
 
 def _screen_recording_ok():
     """屏幕录制授权（进程内值，活探针不可用时的兜底）：CGPreflightScreenCaptureAccess 每次
-    约 8 ms（TCC 进程间调用）。已授权的结果缓存 120 s；未授权从不缓存，开了权限下一次立刻生效。"""
-    now = time.monotonic()
-    if now < _PREFLIGHT["ok_until"]:
+    约 8 ms（TCC 进程间调用），但 tccd 过载时会卡到近 10 s（2026-12-21 实测）。所以本进程确认过
+    一次已授权就不再同步查，撤销由每次截图的后台活探针发现；未授权从不缓存，开了权限下一次立刻生效。"""
+    if _PREFLIGHT["granted"] or time.monotonic() < _PREFLIGHT["ok_until"]:
         return True
     ok = permissions.screen_recording_ok()
     if ok:
-        _PREFLIGHT["ok_until"] = now + 120.0
+        _PREFLIGHT["ok_until"] = time.monotonic() + 120.0
+        _PREFLIGHT["granted"] = True
     return ok
+
+
+def prewarm():
+    """启动后在后台查一次授权，免得第一次按热键时同步等 tccd。只查询、不弹框。"""
+    def _bg():
+        try:
+            _screen_recording_ok()
+        except Exception as e:
+            print("[shotbox] permission prewarm failed:", e, flush=True)
+    threading.Thread(target=_bg, name="shotbox-perm-prewarm", daemon=True).start()
 
 
 def _new_shot_path():
@@ -339,19 +408,16 @@ def take_shot(tracker=None, on_done=None, mode="region", rect=None, t0=None):
     mode = capture_area.normalize_mode(mode)
     os.makedirs(SHOT_DIR, exist_ok=True)
     ft = telemetry.flow_timer("capture")  # P7-SB 摩擦事件：整个快门流程成功/失败/取消
+    probe = _LiveProbe()          # 与下面的来源窗口查询并行
     ctx = _source_context(tracker)
     marks["context"] = time.perf_counter()
     cfg = _capture_settings()
 
     use_area = cfg.get("capture_engine") != "system"
-    live = _screen_live()
+    live = probe.settle()
     if live is False:
         # 撤销了屏幕录制：不冻结、不出覆盖层、不起系统十字准星，直接弹屏幕录制引导窗
-        print("[shotbox] shutter blocked: screen recording revoked (live probe)", flush=True)
-        telemetry.track_permission("screen_recording", "denied")
-        ft.finish(False, "permission")
-        if not capture_area.unattended():
-            _open_screen_guide()
+        _blocked_by_revocation(ft)
         return None
     ok = (live if live is not None else _screen_recording_ok()) if use_area else False
     marks["preflight"] = time.perf_counter()
@@ -364,7 +430,7 @@ def take_shot(tracker=None, on_done=None, mode="region", rect=None, t0=None):
         use_area = False          # 未授权：走系统路径，由它的黑帧自检引导去开权限
     if use_area:
         try:
-            return _take_shot_area(mode, rect, cfg, ctx, ft, on_done, t0, marks)
+            return _take_shot_area(mode, rect, cfg, ctx, ft, on_done, t0, marks, probe)
         except capture_area.DisplayUnavailable as e:
             # 屏幕休眠 / 无屏：系统 screencapture -i 也只会挂着等人点，直接放弃
             print("[shotbox] capture skipped:", e, flush=True)
@@ -392,7 +458,7 @@ class AfterCaptureError(RuntimeError):
     原异常在 __cause__。冻结画面 / 建覆盖层阶段的异常不包这一层，照旧回退。"""
 
 
-def _take_shot_area(mode, rect, cfg, ctx, ft, on_done, t0, marks=None):
+def _take_shot_area(mode, rect, cfg, ctx, ft, on_done, t0, marks=None, probe=None):
     """自研引擎。冻结 / 覆盖层阶段的异常抛给 take_shot 回退系统路径；画面拿到之后的异常
     包成 AfterCaptureError（不回退）。"""
     if mode == "previous":
@@ -424,6 +490,10 @@ def _take_shot_area(mode, rect, cfg, ctx, ft, on_done, t0, marks=None):
         if res is None:
             ft.finish(False, "cancelled")
             return None
+    if probe is not None and probe.value is False:
+        # 先出框、探针后到且说已撤销：冻结的画面只剩桌面，不保存
+        _blocked_by_revocation(ft)
+        return None
     try:
         return _after_capture(mode, res, cfg, ctx, ft, on_done,
                               None if res is not None else (img, scale, ns_rect, kind, scr))

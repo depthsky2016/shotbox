@@ -243,11 +243,30 @@ def access_live(scroller):
 
 
 def screen_live():
-    """屏幕录制活探针：True / False / None（探针不可用）。"""
-    try:
-        return permissions.live_check("screen")
-    except Exception:
-        return None
+    """屏幕录制活探针：True / False / None（探针不可用）。顺手刷新快门那边的授权记录。"""
+    return capture_shutter._screen_live()
+
+
+class _AccessPrefetch:
+    """辅助功能活探针：会话一建就在后台查，开始滚动时不等它。
+
+    引擎第一次问：查完了给结果，没查完给 None（照常开滚）。之后再问（两个方向都不动时）
+    现查一次，撤销了仍会走授权引导。"""
+
+    def __init__(self, scroller):
+        self.scroller = scroller
+        self.value = None
+        self._asked = False
+        threading.Thread(target=self._run, name="shotbox-access-prefetch", daemon=True).start()
+
+    def _run(self):
+        self.value = self.scroller.live_available()
+
+    def __call__(self):
+        if not self._asked:
+            self._asked = True
+            return self.value
+        return self.scroller.live_available()
 
 
 # ============ 授权后重启续截：pending 文件 ============
@@ -964,6 +983,7 @@ class _ScrollSession(NSObject):
         self.engine = scroll_engine.ScrollCaptureSession(
             source, auto=self.want_auto, scroller=scroller, hints=self.hints,
             stop=self.stop, on_progress=self._on_progress, on_status=self._on_status,
+            access_probe=None if scroller is None else _AccessPrefetch(scroller),
             screen_probe=screen_live)
         self._start_preview_worker()
         self._cap_thread = threading.Thread(target=self._run_engine, name="shotbox-scroll",
@@ -974,6 +994,7 @@ class _ScrollSession(NSObject):
 
     @objc.python_method
     def _run_engine(self):
+        capture_shutter.boost_thread()
         try:
             self.engine.run()
         except Exception as e:
@@ -1763,28 +1784,39 @@ def start(on_done=None, rect=None, auto=None, confirm=True):
             # 同步作废上一轮快照：真正建会话要等主线程，这段空窗里 /api/scroll/status
             # 不能还把上一张长图当成「这一次」的结果交给调用方（e2e 实测踩到）。
             _LAST = {"state": "starting"}
+    t0 = time.perf_counter()
 
     def _gate():
         """开截前闸（卡 G）：屏幕录制活探针明确 False → 不开截，直接弹屏幕录制引导窗。
         进程内 preflight 撤销后仍是 True，只靠它会截出一张只有桌面的空长图。
-        探针约 40 ms，放后台线程，不卡主线程；探针不可用（None）照常开截。"""
+        探针平时约 100 ms、整机忙时几秒：本进程确认过已授权就先开截，探针后到且说已撤销
+        再收掉会话。探针不可用（None）照常开截。"""
         global _LAST
+        capture_shutter.boost_thread()
+        early = capture_shutter._PREFLIGHT["granted"]
+        if early:
+            mainthread.on_main(_do)
         ok = screen_live()
         if ok is False:
             print("[shotbox] scroll capture blocked: screen recording revoked (live probe)",
                   flush=True)
             telemetry.track_permission("screen_recording", "denied")
-            telemetry.track_flow("capture", False, "permission")
+            if not early:             # 已开截的由会话自己收尾时记
+                telemetry.track_flow("capture", False, "permission")
             with _ACTIVE_LOCK:
                 if _ACTIVE is None:
                     _LAST = {"state": "cancelled", "reason": "permission"}
 
             def _guide_or_hint():
+                s = _active() if early else None
+                if s is not None:
+                    s.finish(False, "permission")
                 if open_screen_guide(rect=rect, auto=auto, on_done=on_done) is None:
                     _notify("需要在「屏幕录制」里允许 Shotbox（已打开设置），开启后再截一次")
             mainthread.on_main(_guide_or_hint)
             return
-        mainthread.on_main(_do)
+        if not early:
+            mainthread.on_main(_do)
 
     def _do():
         try:
@@ -1797,6 +1829,8 @@ def start(on_done=None, rect=None, auto=None, confirm=True):
                 s.begin_capture(cg_to_ns(tuple(float(v) for v in rect)))
             else:
                 s.begin_selection()
+            print("[shotbox] scroll %s ready %.0f ms" % (
+                "capture" if rect else "selection", (time.perf_counter() - t0) * 1000), flush=True)
         except Exception as e:
             print("[shotbox] scroll start failed:", e, flush=True)
             _notify("滚动截图启动失败")

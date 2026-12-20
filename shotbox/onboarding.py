@@ -40,7 +40,7 @@ def run(app=None):
     try:
         _welcome()
         _shutter_step()
-        _scan_step()
+        _scan_step(app)
         _telemetry_step()
     except Exception as e:
         print("[shotbox] onboarding error:", e, flush=True)
@@ -84,17 +84,28 @@ def _shutter_step():
             pass
 
 
-def _scan_step():
-    """可选增强：扫描桌面已有旧图。明确说不开也能正常用新图。"""
+def _start_first_scan(app, wait_permission):
+    """桌面能读（或授权后）当场扫描旧截图并弹一次搜索示范；app 由 app.py 传入，单测里可为 None。"""
+    try:
+        if app is not None and hasattr(app, "first_scan_demo"):
+            app.first_scan_demo(wait_permission=wait_permission)
+    except Exception as e:
+        print("[shotbox] start first scan failed:", e, flush=True)
+
+
+def _scan_step(app=None):
+    """可选增强：扫描桌面已有旧图。已能读就直接扫（引导结束弹一次搜索示范）；不授权保持原样，新图照常收录。"""
     _step(3)
     readable = permissions.desktop_readable()
     # 桌面/文稿访问对应系统设置里的「完全磁盘访问权限」面板，kind 用 fda。
     telemetry.track_permission("fda", "granted" if readable else "denied")
     if readable:
+        _start_first_scan(app, wait_permission=False)
         return
     r = rumps.alert(
         title="把桌面已有的旧截图也收进来？（可选增强）",
-        message="授予「桌面/文件夹访问」后，可一次性扫描并收录你桌面上已有的历史截图。\n\n"
+        message="授予「桌面/文件夹访问」后，Shotbox 会马上收进你桌面上已有的截图，"
+                "再用里面读到的一个词替你搜一次，看看能不能找回来。\n\n"
                 "这只是可选增强 —— 不开也能正常使用：之后新截的图照样自动收录。",
         ok="去授权",
         cancel="暂不",
@@ -104,6 +115,7 @@ def _scan_step():
             permissions.open_pane("files")
         except Exception:
             pass
+        _start_first_scan(app, wait_permission=True)
 
 
 def _telemetry_step():
