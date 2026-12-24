@@ -92,6 +92,9 @@ _ALLOWED_EVENTS = {
     # 2026-12-07 首胜读数：新装设备第一张截图入库（每台只一次；升级前库里已有图的设备不发）
     #   first_capture(extra=file|shutter|clipboard|scan) 来源：被动收录 / 自有快门 / 剪贴板 / 首启扫描旧图
     "first_capture",
+    # 2026-12-24 首次截成后的快捷键引导（只发枚举，绝不发具体键位）
+    #   hotkey_hint(extra=shown|open|kept|changed_2|changed_3|changed_4|changed_sys|failed)
+    "hotkey_hint",
 }
 
 # extra 受控字符集：只许枚举/桶/slug 这类短串，过不了就丢（绝不发自由文本）

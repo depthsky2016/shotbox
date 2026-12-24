@@ -117,6 +117,8 @@ _PANES = {
               "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"],
     "accessibility": ["x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
                       "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_Accessibility"],
+    # 键盘设置（快捷键引导「改用系统的 ⇧⌘4」用；打不开时 open_pane 退到系统设置首页）
+    "keyboard": ["x-apple.systempreferences:com.apple.Keyboard-Settings.extension"],
 }
 
 
@@ -142,7 +144,7 @@ def _workspace_open(url: str) -> bool:
 
 
 def open_pane(which: str) -> str:
-    """打开系统设置对应隐私面板。which ∈ {'screen','files','accessibility'}。
+    """打开系统设置对应隐私面板。which ∈ {'screen','files','accessibility','keyboard'}。
 
     返回走通的路径名（'workspace:<url>' / 'open:<url>' / 'app'），全失败返回 ''。
     顺序：NSWorkspace.openURL（App 进程内最稳）→ `open <url>` → 只开系统设置 App。

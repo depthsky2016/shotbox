@@ -79,8 +79,9 @@ def thumb_layout(px_w, px_h, backing=2.0, screens=None):
             "long": False, "fit_px": int(math.ceil(2 * max(dw, dh)))}
 
 
-def card_height(area_h):
-    return PAD + float(area_h) + STATUS_H
+def card_height(area_h, row_h=0.0):
+    """row_h：卡片底部快捷键引导那一行的高度（没有那一行 = 0）。"""
+    return PAD + float(area_h) + STATUS_H + float(row_h)
 
 
 def estimate_screens(px_h, backing, screen_h_pt):
@@ -411,7 +412,7 @@ from AppKit import (  # noqa: E402
 )
 from Foundation import NSObject, NSTimer, NSURL  # noqa: E402
 
-from . import mainthread, notify  # noqa: E402
+from . import hotkey_hint, mainthread, notify  # noqa: E402
 
 _BORDERLESS = 0
 _NONACTIVATING = 1 << 7
@@ -1337,7 +1338,7 @@ class _Item(NSObject):
     @objc.python_method
     def take_key(self):
         panel = self.panel
-        if panel is None:
+        if panel is None or hotkey_hint.popup_is_open():
             return
         try:
             app = NSApplication.sharedApplication()
@@ -1427,6 +1428,8 @@ class _Toast(_Item):
 class _Card(_Item):
     """截后卡片控制器。"""
 
+    _own_shot = False           # present_capture（自有快门）置 True
+
     @objc.python_method
     def present(self, model, prep):
         self.model = model
@@ -1437,7 +1440,15 @@ class _Card(_Item):
         st = _settings()
         lay = prep["layout"] if prep else thumb_layout(CARD_W, THUMB_MIN_H)
         area_h = lay["area_h"]
-        self._base_init(screen, card_height(area_h), st["qa_position"], st["qa_autoclose_sec"])
+        # 快捷键引导：只有截后卡片（自有快门）可能带，且每台只一次
+        hint = hotkey_hint.claim_row() if self._own_shot else None
+        row_h = hotkey_hint.measure_row(hint, CARD_W)["height"] if hint else 0.0
+        autoclose = st["qa_autoclose_sec"]
+        if hint:
+            autoclose = hotkey_hint.card_autoclose(autoclose)
+        self._popup_open = False
+        self.hint_row = None
+        self._base_init(screen, card_height(area_h, row_h), st["qa_position"], autoclose)
         image = None
         if prep is not None:
             x, y, w, h = lay["draw"]
@@ -1456,21 +1467,62 @@ class _Card(_Item):
         _LIVE.add(self)
 
         def build(root):
-            tf = NSMakeRect(PAD, STATUS_H, THUMB_W, area_h)
+            tf = NSMakeRect(PAD, row_h + STATUS_H, THUMB_W, area_h)
             self.thumb = _ThumbView.alloc().initWithFrame_(tf)
             self.thumb.setup(self, image, lay, long_text)
             root.addSubview_(self.thumb)
             self.hover = _HoverView.alloc().initWithFrame_(tf)
             self.hover.setup(self)
             root.addSubview_(self.hover)
-            self.status = _StatusView.alloc().initWithFrame_(NSMakeRect(0, 0, CARD_W, STATUS_H))
+            self.status = _StatusView.alloc().initWithFrame_(NSMakeRect(0, row_h, CARD_W, STATUS_H))
             self.status.setup(self)
             root.addSubview_(self.status)
+            if hint:
+                self.hint_row = hotkey_hint.ShotboxHintRow.alloc().initWithFrame_(
+                    NSMakeRect(0, 0, CARD_W, row_h))
+                self.hint_row.setup(hint, self.on_change_hotkey)
+                root.addSubview_(self.hint_row)
 
         self._open_panel(build)
+        if hint:
+            hotkey_hint.mark_shown()
         # 拖出用的副本在后台先导好：拖拽开始时主线程不再算 sha256、不复制大文件
         self._pre = PreExport(model.path, model.epoch)
         self._pre.start()
+
+    # —— 快捷键引导 ——
+    @objc.python_method
+    def on_change_hotkey(self):
+        if not self.alive or self.panel is None:
+            return
+        f = self.panel.frame()
+        self.release_key()
+        self._cancel_timer()
+        self._popup_open = True
+        try:
+            hotkey_hint.open_popup(
+                (f.origin.x, f.origin.y, f.size.width, f.size.height), self.vf, self.position,
+                on_close=self._popup_closed, on_changed=self._hotkey_changed)
+        except Exception as e:
+            print("[shotbox] hotkey hint popup failed:", e, flush=True)
+            self._popup_closed()
+
+    @objc.python_method
+    def _popup_closed(self):
+        self._popup_open = False
+        if self.alive and not self._hover:
+            self._arm_timer()
+
+    @objc.python_method
+    def _hotkey_changed(self, label):
+        if self.alive and self.hint_row is not None:
+            self.hint_row.set_label(label)
+
+    def autoclose_(self, timer):
+        self._timer = None
+        if self._hover or getattr(self, "_popup_open", False):
+            return
+        self.close(reason="timeout")
 
     # —— 状态刷新 ——
     @objc.python_method
@@ -1499,6 +1551,9 @@ class _Card(_Item):
     def _detach(self):
         thumb, hover, status = (getattr(self, k, None) for k in ("thumb", "hover", "status"))
         self.thumb = self.hover = self.status = None
+        row, self.hint_row = getattr(self, "hint_row", None), None
+        if row is not None:
+            row.link._action = None
         if thumb is not None:
             thumb._card = None
             thumb._image = None
@@ -1743,9 +1798,10 @@ def _save_as(src, epoch):
 LAST_SHOWN_MS = []        # 最近若干次「调用 → 卡片上屏」耗时（ms），验收用
 
 
-def _present_main(model, prep, t0):
+def _present_main(model, prep, t0, own_shot=False):
     try:
         card = _Card.alloc().init()
+        card._own_shot = own_shot
         card.present(model, prep)
         ms = (time.perf_counter() - t0) * 1000.0
         LAST_SHOWN_MS.append(round(ms, 1))
@@ -1760,12 +1816,12 @@ def _present_main(model, prep, t0):
             pass
 
 
-def _spawn_present(model):
+def _spawn_present(model, own_shot=False):
     t0 = time.perf_counter()
 
     def _work():
         prep = _decode(model.path, model.screens)
-        mainthread.on_main(lambda: _present_main(model, prep, t0))
+        mainthread.on_main(lambda: _present_main(model, prep, t0, own_shot))
 
     threading.Thread(target=_work, name="shotbox-qa-decode", daemon=True).start()
 
@@ -1777,7 +1833,7 @@ def present_capture(path, origin_rect=None, screens=None):
         return
     model = CardModel(path, origin_rect=origin_rect, screens=screens)
     _register(model)
-    _spawn_present(model)
+    _spawn_present(model, own_shot=True)        # 这个入口只有自有快门 / 滚动长截图在用
 
 
 def _ingested_main(path, rec):

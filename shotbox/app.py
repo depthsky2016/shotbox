@@ -19,6 +19,7 @@ from .context import ForegroundTracker
 from .capture import Watcher
 from .capture_clipboard import ClipboardWatcher
 from . import scan as scanmod
+from . import hotkey_hint
 from .web import run_web
 
 def _resolve_hotkey_bin():
@@ -305,6 +306,10 @@ class Shotbox(rumps.App):
             self.title = "🅢"  # 找不到图标时回落 emoji
         print("[shotbox] app __init__", flush=True)
         db.init()
+        # 快捷键引导的新装判定：必须在任何入库（监听 / 扫描 / 快门）之前定
+        hotkey_hint.decide_eligibility()
+        hotkey_hint.HOOKS.update({"save": self.apply_region_hotkey,
+                                  "suspend": self.set_hotkeys_suspended})
         # AI input gateway uses the same local SQLite database and is additive.
         from . import ai_context
         ai_context.init()
@@ -670,6 +675,8 @@ class Shotbox(rumps.App):
             return True
         with self._hotkey_lock:
             self._stop_hotkey_locked()
+            if getattr(self, "_hk_suspended", False):
+                return True     # 引导小窗正在录键，收起时再起
             try:
                 # 落盘规整后的固定热键用户设置（持配置锁读改写，不冲掉别的线程同期写入）
                 cfg = config.update_config(lambda c: None)
@@ -778,6 +785,39 @@ class Shotbox(rumps.App):
         ok = self._start_hotkey()  # 内部已先 stop
         mainthread.on_main(self._refresh_hotkey_labels)  # 同步刷新菜单里的快捷键标签
         return ok
+
+    # —— 快捷键引导小窗 ——
+    def set_hotkeys_suspended(self, flag):
+        """录键期间停掉助手（否则当前键被它先吃掉）。停 / 起要等子进程，放后台做。"""
+        self._hk_suspended = bool(flag)
+        threading.Thread(target=self._apply_hotkey_suspend, name="shotbox-hk-suspend",
+                         daemon=True).start()
+
+    def _apply_hotkey_suspend(self):
+        with self._hotkey_lock:         # 锁内读最新标志：连续开关时终态一致
+            if self._hk_suspended:
+                self._stop_hotkey_locked()
+            elif not self.hotkey_pid:
+                self._start_hotkey()
+
+    def apply_region_hotkey(self, combo):
+        """与设置页录制保存同一条路：写 config → 重启热键助手；失败回滚。后台线程调。"""
+        self._hk_suspended = False
+
+        def read_old():
+            return dict(config.load_config()["hotkeys"][hotkey_hint.ACTION])
+
+        def restore(old):
+            def mutate(c):
+                hks = config.normalize_hotkeys(c.get("hotkeys"), c.get("hotkey"))
+                hks[hotkey_hint.ACTION] = old
+                c["hotkeys"] = hks
+            config.update_config(mutate)
+
+        return hotkey_hint.save_combo(
+            combo, read_old=read_old,
+            commit=lambda k: _commit_recorded_combo(hotkey_hint.ACTION, k),
+            restart=self.restart_hotkey, restore=restore)
 
     def _make_record_session(self):
         return HotkeyRecordSession(
