@@ -394,6 +394,9 @@ class ShotboxHintButton(NSView):
         if self._style == "primary":
             _hex(0x5A52D9, press if self._enabled else 0.4).setFill()
             fg = NSColor.whiteColor()
+        elif _is_dark(self):
+            _hex(0x5A5A60 if self._pressed else 0x48484E).setFill()
+            fg = _hex(0xF5F5F7)
         else:
             _hex(0xDEDEE4 if self._pressed else 0xE9E9EE).setFill()
             fg = _hex(0x1D1D1F)
@@ -481,6 +484,32 @@ class ShotboxHintRow(NSView):
         suf.drawAtPoint_(NSMakePoint(x, mid - suf.size().height / 2.0))
 
 
+def draw_key_area(area, label, dark):
+    """录键区：浅底 + 强调色描边，里面居中一排大键帽（小窗与首启窗口共用）。只在翻转坐标的视图里用。"""
+    _hex(0x1C1C1F if dark else 0xF0F0F5).setFill()
+    _rounded(area, 12.0).fill()
+    _hex(0x8C85FF if dark else 0x5A52D9).setStroke()
+    ring = _rounded(NSMakeRect(area.origin.x + 0.75, area.origin.y + 0.75,
+                               area.size.width - 1.5, area.size.height - 1.5), 11.25)
+    ring.setLineWidth_(1.5)
+    ring.stroke()
+    keys = split_keycaps(label)
+    if not keys:
+        return
+    ws = [cap_width(k, 54.0, 27.0, 12.0) for k in keys]
+    plus = _text("+", 20.0, _hex(0x9A9AA3))
+    pw = plus.size().width
+    total = sum(ws) + (len(keys) - 1) * (pw + 20.0)
+    x = area.origin.x + (area.size.width - total) / 2.0
+    cy = area.origin.y + area.size.height / 2.0
+    for i, (key, w) in enumerate(zip(keys, ws)):
+        if i:
+            plus.drawAtPoint_(NSMakePoint(x + 10.0, cy - plus.size().height / 2.0 - 1.0))
+            x += pw + 20.0
+        draw_keycap(key, NSMakeRect(x, cy - 27.0, w, 54.0), 27.0, 12.0, dark, True)
+        x += w
+
+
 # —— 录键小窗 ——
 KEYS_TOP = 89.0               # 22 上内距 + 标题 27 + 4 + 副文 22 + 14
 KEYS_H = 96.0
@@ -547,27 +576,7 @@ class ShotboxHintPopView(NSView):
         _text(TITLE, 18.0, ink, _W_SEMIBOLD).drawAtPoint_(NSMakePoint(_PAD, _PAD + 2.0))
         _text(SUBTITLE, 14.5, sub).drawAtPoint_(NSMakePoint(_PAD, 54.0))
         area = NSMakeRect(_PAD, KEYS_TOP, b.size.width - 2 * _PAD, KEYS_H)
-        _hex(0xF0F0F5).setFill()
-        _rounded(area, 12.0).fill()
-        _hex(0x5A52D9).setStroke()
-        ring = _rounded(NSMakeRect(area.origin.x + 0.75, area.origin.y + 0.75,
-                                   area.size.width - 1.5, area.size.height - 1.5), 11.25)
-        ring.setLineWidth_(1.5)
-        ring.stroke()
-        if m.new:
-            keys = split_keycaps(m.new["label"])
-            ws = [cap_width(k, 54.0, 27.0, 12.0) for k in keys]
-            plus = _text("+", 20.0, _hex(0x9A9AA3))
-            pw = plus.size().width
-            total = sum(ws) + (len(keys) - 1) * (pw + 20.0)
-            x = area.origin.x + (area.size.width - total) / 2.0
-            cy = KEYS_TOP + KEYS_H / 2.0
-            for i, (key, w) in enumerate(zip(keys, ws)):
-                if i:
-                    plus.drawAtPoint_(NSMakePoint(x + 10.0, cy - plus.size().height / 2.0 - 1.0))
-                    x += pw + 20.0
-                draw_keycap(key, NSMakeRect(x, cy - 27.0, w, 54.0), 27.0, 12.0, False, True)
-                x += w
+        draw_key_area(area, m.new["label"] if m.new else "", False)
         if m.kind == "sys":
             sw = self.settings_btn.frame().size.width
             a = _text(m.text, 13.5, _hex(0x7A7A83), wrap=True)

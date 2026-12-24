@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-FILES = ["onboarding.py", "app.py", "capture_shutter.py", "quick_access.py", "web.py"]
+FILES = ["onboarding.py", "onboarding_window.py", "app.py", "capture_shutter.py", "quick_access.py", "web.py"]
 BANNED = ["降权", "来源路", "评级", "OCR 全文", "**", "『", "框选即复制快门"]
 
 

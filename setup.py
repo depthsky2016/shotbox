@@ -18,8 +18,8 @@ OPTIONS = {
         "CFBundleName": "Shotbox",
         "CFBundleDisplayName": "Shotbox",
         "CFBundleIdentifier": BUNDLE_ID,
-        "CFBundleVersion": "0.12.5",
-        "CFBundleShortVersionString": "0.12.5",
+        "CFBundleVersion": "0.12.8",
+        "CFBundleShortVersionString": "0.12.8",
         "LSUIElement": True,                 # 菜单栏 app，无 Dock
         # GUI(Finder/Dock/open)启动经 LaunchServices 注入的 env 会让 Python 取到 US-ASCII 编码，
         # 文本模式 open() 读图标文件触发 LookupError: unknown encoding: US-ASCII → 启动崩。

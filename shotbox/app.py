@@ -453,10 +453,10 @@ class Shotbox(rumps.App):
         except Exception:
             pass
 
-        # 首启零门槛引导：未走完则延迟 ~0.6s 在主线程拉起（让窗口/runloop 先就绪）
+        # 首启引导：未走完（或屏幕录制授权后重启回来接第 3 步）则延迟 ~0.6s 在主线程拉起
         self._onboard_timer = None
         try:
-            if not config.load_config().get("onboarded"):
+            if onboarding.should_run_at_launch(config.load_config()):
                 self._onboard_timer = rumps.Timer(self._fire_onboarding, 0.6)
                 self._onboard_timer.start()
         except Exception as e:
@@ -1125,9 +1125,9 @@ class Shotbox(rumps.App):
         # 覆盖层 / screencapture 都会等到用户完成或取消 -> 必须后台线程，别卡住 runloop
         threading.Thread(target=_run, name="shotbox-shutter", daemon=True).start()
 
-    # ———————————— 首启引导（主线程 rumps.alert）————————————
+    # ———————————— 首启引导（主线程：首启窗口，建不出来退回提示框）————————————
     def _fire_onboarding(self, _timer):
-        """首启 Timer 回调（主线程）：只跑一次，抢焦点后引导。"""
+        """首启 Timer 回调（主线程）：只跑一次。"""
         try:
             if self._onboard_timer is not None:
                 self._onboard_timer.stop()
@@ -1138,16 +1138,12 @@ class Shotbox(rumps.App):
 
     def do_onboarding(self, _):
         """菜单「权限与引导…」：随时重跑引导（主线程）。"""
-        mainthread.on_main(self._run_onboarding)
+        mainthread.on_main(lambda: self._run_onboarding(manual=True))
 
-    def _run_onboarding(self):
+    def _run_onboarding(self, manual=False):
+        # 要不要抢焦点由引导自己定：第 3 步（授权后重启回来）不抢键盘
         try:
-            from AppKit import NSApp
-            NSApp().activateIgnoringOtherApps_(True)  # 抢焦点，否则 alert 可能被埋在后面
-        except Exception:
-            pass
-        try:
-            onboarding.run(self)
+            onboarding.run(self, manual=manual)
         except Exception as e:
             print("[shotbox] onboarding run failed:", e, flush=True)
 
@@ -1323,10 +1319,11 @@ class Shotbox(rumps.App):
     WAIT_PERMISSION_S = 300  # 点了「去授权」后最多等 5 分钟
     WAIT_ONBOARDED_S = 600   # 引导的提示框还在屏上时不抢，最多等 10 分钟
 
-    def first_scan_demo(self, wait_permission=False):
+    def first_scan_demo(self, wait_permission=False, demo=True):
         """桌面能读之后当场扫描已有截图（新的先收），引导走完后用扫到的真实词弹一次搜索示范。
 
-        每台机器只做一次（config.first_scan_demo）；不授权就什么都不做，被动收录照常。"""
+        每台机器只做一次（config.first_scan_demo）；不授权就什么都不做，被动收录照常。
+        demo=False：只收旧图不弹示范（首启第 3 步超时收起时，人多半不在，不弹窗口）。"""
         if config.load_config().get("first_scan_demo"):
             return
 
@@ -1365,7 +1362,7 @@ class Shotbox(rumps.App):
                 texts, fired = [], []
 
                 def fire():
-                    if fired:
+                    if fired or not demo:
                         return
                     word, _n = scanmod.pick_demo_word(texts)
                     if not word:

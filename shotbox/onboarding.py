@@ -1,4 +1,7 @@
-"""首启零门槛引导（主线程 rumps.alert 分步）。
+"""首启引导入口。
+
+正常走 onboarding_window 的一个窗口三步（定截图键 → 屏幕录制 → 截第一张）；
+窗口建不出来时退回本文件里原来的 rumps.alert 分步流程（run_alerts）。
 
 核心红线：**不开任何权限也要能走完，app 照常常驻监听新图。**
 桌面/屏幕录制权限一律定位成「可选增强」，绝不说成必需，绝不制造门槛。
@@ -27,7 +30,7 @@ def _hk(action):
 def _step(idx, action=None):
     """记录走到了引导第几步（只发桶名 step_N，无任何内容）；action 给了就是这一步上的选择
     （step_N_open = 点了去开启 / 去授权，step_N_skip = 跳过）。步号跟内容走，不跟出现顺序走：
-    1 欢迎、2 屏幕录制、3 桌面旧图、4 匿名统计 —— 调整顺序后新旧版本的同一步仍可对比。"""
+    1 定截图键（提示框回退里是欢迎）、2 屏幕录制、3 桌面旧图、4 匿名统计、5 截第一张（见 docs/analytics.md）。"""
     try:
         extra = "step_%d" % idx if not action else "step_%d_%s" % (idx, action)
         telemetry.track("onboarding_step", extra=extra)
@@ -35,11 +38,47 @@ def _step(idx, action=None):
         pass
 
 
-def run(app=None):
-    """主线程执行：分步 alert。任何异常都兜底，确保最终标记 onboarded。"""
+# 授权后重启回来要接着走的阶段（config.onboard_stage：key / screen / try / done）
+RESUME_STAGES = ("screen", "try")
+
+
+def should_run_at_launch(cfg):
+    """启动时要不要拉起引导：没走完过，或停在屏幕录制 / 截第一张（授权后的那次重启）。"""
+    cfg = cfg or {}
+    return not cfg.get("onboarded") or cfg.get("onboard_stage") in RESUME_STAGES
+
+
+def run(app=None, manual=False):
+    """主线程执行。manual=True：菜单「权限与引导…」重跑，从第 1 步开始。
+    任何异常都兜底，确保最终标记 onboarded。"""
     if rumps is None:
         _mark_done()
         return
+    try:
+        resuming = not manual and config.load_config().get("onboard_stage") in RESUME_STAGES
+    except Exception:
+        resuming = False
+    try:
+        from . import onboarding_window
+        onboarding_window.start(app, manual=manual)
+        return
+    except Exception as e:
+        print("[shotbox] onboarding window failed:", e, flush=True)
+    if resuming:
+        # 接续时窗口建不出来：前面几步已经走过，不再从欢迎框重来
+        _mark_done()
+        _land(app)
+        return
+    run_alerts(app)
+
+
+def run_alerts(app=None):
+    """回退：原来的分步提示框流程。"""
+    try:
+        from AppKit import NSApp
+        NSApp().activateIgnoringOtherApps_(True)  # 抢焦点，否则 alert 可能被埋在后面
+    except Exception:
+        pass
     guide_opened = False
     try:
         _welcome()
@@ -174,6 +213,6 @@ def _telemetry_step():
 
 def _mark_done():
     try:
-        config.update_config(lambda c: c.__setitem__("onboarded", True))
+        config.update_config(lambda c: c.update({"onboarded": True, "onboard_stage": "done"}))
     except Exception as e:
         print("[shotbox] mark onboarded failed:", e, flush=True)

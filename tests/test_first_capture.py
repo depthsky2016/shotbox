@@ -3,7 +3,7 @@
 - first_capture 只在新装设备的第一张图入库时发一次，来源区分被动收录 / 首启扫描；老库升级永不发。
 - scan.scan 的 newest_first / origin / on_added。
 - pick_demo_word 只挑像词的、出现在多张图里的，不碰数字。
-- 引导第 3 步：能读桌面就当场扫；点「去授权」后等授权再扫；点「暂不」什么都不做。
+- 回退提示框的桌面旧图步：能读桌面就当场扫；点「去授权」后等授权再扫；点「暂不」什么都不做。
 临时 DB / 缩略图 / 监听目录，OCR 打桩，遥测打桩（不发网络）。"""
 from __future__ import annotations
 
@@ -148,6 +148,8 @@ class TestPickDemoWord(unittest.TestCase):
 
 
 class TestOnboardingScanStep(unittest.TestCase):
+    """回退的提示框流程里那一步（首启窗口不再询问桌面授权）。"""
+
     def setUp(self):
         self.app = MagicMock()
         self.rumps = MagicMock()
@@ -195,48 +197,83 @@ if __name__ == "__main__":
 
 
 class OnboardingOrderAndLandingTests(unittest.TestCase):
-    """2026-12-24：屏幕录制挪到最后且在标记完成之后；走完落到主窗口；每步的选择都打点。"""
+    """首启定键（2026-12-24）：一个窗口三步，屏幕录制在定键之后、截第一张之前；走完落到主窗口；
+    每步的选择都打点。窗口本身用假外壳，细节见 test_onboarding_window.py。"""
 
-    def _run(self, screen_ok, alert_returns):
-        from unittest.mock import MagicMock
-        rumps = MagicMock()
-        rumps.alert.side_effect = list(alert_returns)
-        app = MagicMock()
+    def _flow(self, screen_ok):
+        from shotbox import onboarding_window as ow
+        app, shell = MagicMock(), MagicMock()
+        shell.is_key.return_value = False
+        model = ow.FlowModel(config.default_hotkeys()["shutter_region"], config.default_hotkeys(),
+                             granted=screen_ok)
+        flow = ow.Flow(app, model, shell, run_bg=lambda f: f(), delayed=lambda s, f: MagicMock(),
+                       on_main=lambda f: f())
+        return app, shell, flow
+
+    def _run(self, screen_ok, drive):
         order = []
-        with patch.object(onboarding, "rumps", rumps), \
-                patch.object(onboarding.telemetry, "track") as track, \
+        app, shell, flow = self._flow(screen_ok)
+        with patch.object(onboarding.telemetry, "track") as track, \
                 patch.object(onboarding.telemetry, "track_permission"), \
-                patch.object(onboarding.permissions, "screen_recording_ok", return_value=screen_ok), \
+                patch.object(onboarding.config, "update_config"), \
                 patch.object(onboarding.permissions, "desktop_readable", return_value=True), \
                 patch.object(onboarding, "_mark_done", side_effect=lambda: order.append("done")), \
                 patch("shotbox.capture_shutter._open_screen_guide",
-                      side_effect=lambda: order.append("guide")) as guide:
-            onboarding.run(app)
+                      side_effect=lambda **kw: order.append("guide")) as guide:
+            flow.start()
+            drive(flow)
         extras = [c.kwargs.get("extra") for c in track.call_args_list]
         return app, extras, order, guide
 
-    def test_granted_user_lands_on_main_window(self):
-        app, extras, order, guide = self._run(True, [1, 1])        # 欢迎、统计
-        self.assertEqual(extras, ["step_1", "step_3", "step_4", "step_2", "step_9_done"])
+    def test_granted_user_shoots_first_then_lands(self):
+        def drive(f):
+            f.confirm_key()
+            f.captured({"id": 1})
+            f.finish(land=True)          # 「截好了」停一会儿后的那一下
+        app, extras, order, guide = self._run(True, drive)
+        self.assertEqual(extras, ["step_1", "step_1_keep", "step_5", "step_5_done", "step_9_done"])
         app.after_onboarding.assert_called_once()
         guide.assert_not_called()
 
-    def test_open_guide_after_marked_done_and_no_landing(self):
-        app, extras, order, guide = self._run(False, [1, 1, 1])    # 欢迎、统计、去开启
-        self.assertEqual(order, ["done", "guide"], "引导窗必须在标记完成之后才开（授权后要重启）")
+    def test_open_guide_keeps_onboarding_unfinished(self):
+        def drive(f):
+            f.confirm_key()
+            f.open_screen()
+        app, extras, order, guide = self._run(False, drive)
+        self.assertEqual(order, ["guide"], "授权后要重启接第 3 步，这时还不能标记走完")
         self.assertIn("step_2_open", extras)
         app.after_onboarding.assert_not_called()
 
     def test_skip_permission_still_lands(self):
-        app, extras, order, guide = self._run(False, [1, 1, 0])    # 屏幕录制点跳过
+        def drive(f):
+            f.confirm_key()
+            f.later()
+        app, extras, order, guide = self._run(False, drive)
         self.assertIn("step_2_skip", extras)
+        self.assertEqual(order, ["done"])
         guide.assert_not_called()
         app.after_onboarding.assert_called_once()
 
+    def test_fallback_alerts_still_mark_done_before_guide(self):
+        rumps, app, order = MagicMock(), MagicMock(), []
+        rumps.alert.side_effect = [1, 1, 1]        # 欢迎、统计、去开启
+        with patch.object(onboarding, "rumps", rumps), \
+                patch.object(onboarding.telemetry, "track"), \
+                patch.object(onboarding.telemetry, "track_permission"), \
+                patch.object(onboarding.permissions, "screen_recording_ok", return_value=False), \
+                patch.object(onboarding.permissions, "desktop_readable", return_value=True), \
+                patch.object(onboarding, "_mark_done", side_effect=lambda: order.append("done")), \
+                patch("shotbox.capture_shutter._open_screen_guide",
+                      side_effect=lambda: order.append("guide")):
+            onboarding.run_alerts(app)
+        self.assertEqual(order, ["done", "guide"])
+        app.after_onboarding.assert_not_called()
+
     def test_step_extras_pass_telemetry_regex(self):
         from shotbox import telemetry
-        for e in ("step_2_open", "step_3_skip", "step_9_done", "r0", "r1_5", "r6_20", "r21p",
-                  "fullscreen", "previous"):
+        for e in ("step_1_keep", "step_1_change_2", "step_1_change_sys", "step_2_open", "step_4_skip",
+                  "step_5_done", "step_5_skip", "step_5_timeout", "step_3_skip", "step_9_done",
+                  "r0", "r1_5", "r6_20", "r21p", "fullscreen", "previous"):
             self.assertRegex(e, telemetry._EXTRA_RE)
 
 

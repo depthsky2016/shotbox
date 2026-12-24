@@ -412,7 +412,7 @@ def _screen_poll():
 
 
 def open_screen_guide(rect=None, auto=None, on_done=None, resume=True,
-                      interval=SCREEN_POLL_INTERVAL):
+                      interval=SCREEN_POLL_INTERVAL, on_dismiss=None):
     """主线程：屏幕录制没授权 → 打开设置的屏幕录制面板 + 弹引导窗。
 
     resume=True（滚动截图）：授权到手写 pending（rect=None 就从框选开始）→ 重启 → 启动续截；
@@ -430,7 +430,8 @@ def open_screen_guide(rect=None, auto=None, on_done=None, resume=True,
             "屏幕录制", "screen", list(SCREEN_GUIDE_BODY),
             poll_fn=_screen_poll,
             on_granted=lambda: _screen_granted(holder.get("g"), rect, auto, on_done, resume),
-            on_manual=lambda: _drop_guide(holder.get("g")),
+            on_manual=lambda: (_drop_guide(holder.get("g")),
+                               on_dismiss() if on_dismiss is not None else None),
             on_reopen=_screen_reopen,
             granted_text=GUIDE_GRANTED_TEXT,
             note=SCREEN_GUIDE_NOTE,

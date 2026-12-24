@@ -139,13 +139,15 @@ def _handle_black_frame():
     _open_screen_guide()
 
 
-def _open_screen_guide():
-    """弹屏幕录制引导窗（主线程；本函数可在任意线程调）。建不出来退回原来的文字提示 + 开设置。"""
+def _open_screen_guide(on_dismiss=None):
+    """弹屏幕录制引导窗（主线程；本函数可在任意线程调）。建不出来退回原来的文字提示 + 开设置。
+    on_dismiss：用户点了「先不截了」、或引导窗没建出来时在主线程回调（首启窗口据此回到第 2 步）。"""
     def _show():
         g = None
         try:
             from . import capture_scroll
-            g = capture_scroll.open_screen_guide(resume=False)
+            extra = {"on_dismiss": on_dismiss} if on_dismiss is not None else {}
+            g = capture_scroll.open_screen_guide(resume=False, **extra)
         except Exception as e:
             print("[shotbox] screen guide from shutter failed:", e, flush=True)
         if g is None:
@@ -154,6 +156,8 @@ def _open_screen_guide():
                 permissions.open_pane("screen")
             except Exception:
                 pass
+            if on_dismiss is not None:
+                on_dismiss()
     try:
         from . import mainthread
         mainthread.on_main(_show)
@@ -221,6 +225,30 @@ def shutter_mode_slug(mode):
     return mode if mode in _SHUTTER_MODES else "region"
 
 
+# 进程内「自有快门截成了」回调（首启第 3 步用）：入库成功后在截图线程里调，监听方自己切主线程
+_CAPTURE_LISTENERS = []
+
+
+def add_capture_listener(fn):
+    if fn not in _CAPTURE_LISTENERS:
+        _CAPTURE_LISTENERS.append(fn)
+
+
+def remove_capture_listener(fn):
+    try:
+        _CAPTURE_LISTENERS.remove(fn)
+    except ValueError:
+        pass
+
+
+def _notify_captured(rec):
+    for fn in list(_CAPTURE_LISTENERS):
+        try:
+            fn(rec)
+        except Exception as e:
+            print("[shotbox] capture listener failed:", e, flush=True)
+
+
 def finish_capture(path, source_app=None, window_title=None, context_source="none",
                    origin_rect=None, ft=None, on_done=None, copy=None, mode=None):
     """截到文件之后的唯一流程，自研引擎与系统回退共用：
@@ -263,6 +291,7 @@ def finish_capture(path, source_app=None, window_title=None, context_source="non
             telemetry.track("shutter_used", extra=shutter_mode_slug(mode))
         except Exception:
             pass
+        _notify_captured(rec)
         if on_done:
             try:
                 on_done(rec)
