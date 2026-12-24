@@ -319,7 +319,9 @@ class ShotboxGuideTarget(NSObject):
 # ============ 引导窗 ============
 STATUS_WAITING = "等待授权中…"
 STATUS_DROPPED = "已拖进列表 · 现在打开 Shotbox 右边的开关"
-STATUS_DROP_MISSED = "列表没接住 · 点列表下方的 +，或用「在访达中显示」从访达拖"
+# 状态行只有一行高（宽 298 pt、11.5 号粗体），文案必须一行放得下：放不下会压到下面的说明上
+# （2026-12-24 实测：旧文案 31 个字，折行后和灰色说明叠在一起）。
+STATUS_DROP_MISSED = "没拖进去 · 点列表下方的 + 来添加"
 
 
 class PermissionGuide:
@@ -561,6 +563,12 @@ class PermissionGuide:
         _label(cv, (44, h - 174, w - 62, 18), b3, 11.5, _rgb(_TEXT))
         self.statusLab = _label(cv, (44, h - 194, w - 62, 18), STATUS_WAITING, 11.5,
                                 _rgb(_MUTED), bold=True)
+        try:        # 兜底：再长也只占一行，尾部省略，绝不折到下面的说明上
+            self.statusLab.setUsesSingleLineMode_(True)
+            self.statusLab.cell().setWraps_(False)
+            self.statusLab.cell().setLineBreakMode_(4)      # NSLineBreakByTruncatingTail
+        except Exception:
+            pass
         if self.note:
             _label(cv, (18, 46, w - 36, 38), self.note, 10.5, _rgb(_MUTED), wrap=True)
         reveal = NSButton.alloc().initWithFrame_(NSMakeRect(14, 12, 112, 30))

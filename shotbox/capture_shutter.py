@@ -151,7 +151,8 @@ def _open_screen_guide(on_dismiss=None):
         except Exception as e:
             print("[shotbox] screen guide from shutter failed:", e, flush=True)
         if g is None:
-            _notify("没拿到画面 · 需在「屏幕录制」里允许 Shotbox（已打开设置），开启后再截一次会自动生效")
+            _notify("没拿到画面 · 需在「%s」里允许 Shotbox（已打开设置），开启后再截一次会自动生效"
+                    % permissions.screen_pane_name())
             try:
                 permissions.open_pane("screen")
             except Exception:

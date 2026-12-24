@@ -211,3 +211,14 @@ def request_accessibility_prompt() -> bool:
     except Exception as e:
         print("[shotbox] AXIsProcessTrustedWithOptions failed:", e, flush=True)
         return False
+
+
+def screen_pane_name():
+    """系统设置里「屏幕录制」那一页现在叫什么。macOS 15 起改名为「录屏与系统录音」
+    （2026-12-24 在 27.3.1 上实测）；更早的系统仍叫「屏幕录制」。取不到版本按新名字。"""
+    try:
+        import platform
+        major = int((platform.mac_ver()[0] or "0").split(".")[0])
+    except Exception:
+        major = 99
+    return "屏幕录制" if 0 < major < 15 else "录屏与系统录音"

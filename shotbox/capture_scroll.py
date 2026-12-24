@@ -73,9 +73,16 @@ GUIDE_BODY = ["把这个图标拖进设置里的列表，或点列表下方的 +
               "打开 Shotbox 右边的开关（可能要输密码或 Touch ID）",
               "打开后 Shotbox 会自动重新打开，接着截这块区域"]
 # —— 屏幕录制引导（2026-10-15 卡 G：撤销屏幕录制后截出来只有桌面，开截前活探针拦下）——
-SCREEN_GUIDE_BODY = ["把这个图标拖进「屏幕录制」列表，或点列表下方的 +，选 /Applications/Shotbox.app",
-                     "打开 Shotbox 右边的开关（可能要输密码或 Touch ID）",
-                     "回到这里会自动继续，Shotbox 会自己重新打开"]
+def screen_guide_body():
+    """屏幕录制引导三步。2026-12-24 在 macOS 27.3.1 实测：请求过授权的 App 不再自动出现在列表里，
+    点「+」是唯一确定管用的路，所以放在第一顺位；拖图标留作另一种办法。面板名跟系统版本走。"""
+    return ["在「%s」列表下方点 +，选「应用程序」里的 Shotbox。也可以把这个图标拖进列表"
+            % permissions.screen_pane_name(),
+            "打开 Shotbox 右边的开关（可能要输密码或 Touch ID）",
+            "回到这里会自动继续，Shotbox 会自己重新打开"]
+
+
+SCREEN_GUIDE_BODY = screen_guide_body()
 SCREEN_GUIDE_NOTE = ("列表里已有 Shotbox 但开关没反应：先选中按 − 删掉，再重新添加\n"
                      "系统提示「退出并重新打开」时点「稍后」即可，Shotbox 会自己重开")
 SCREEN_POLL_INTERVAL = 2.0       # 活探针是子进程（约 40 ms），2 s 一次足够跟手
@@ -427,7 +434,7 @@ def open_screen_guide(rect=None, auto=None, on_done=None, resume=True,
     holder = {}
     try:
         g = permission_guide.PermissionGuide(
-            "屏幕录制", "screen", list(SCREEN_GUIDE_BODY),
+            permissions.screen_pane_name(), "screen", screen_guide_body(),
             poll_fn=_screen_poll,
             on_granted=lambda: _screen_granted(holder.get("g"), rect, auto, on_done, resume),
             on_manual=lambda: (_drop_guide(holder.get("g")),
@@ -1813,7 +1820,7 @@ def start(on_done=None, rect=None, auto=None, confirm=True):
                 if s is not None:
                     s.finish(False, "permission")
                 if open_screen_guide(rect=rect, auto=auto, on_done=on_done) is None:
-                    _notify("需要在「屏幕录制」里允许 Shotbox（已打开设置），开启后再截一次")
+                    _notify("需要在「%s」里允许 Shotbox（已打开设置），开启后再截一次" % permissions.screen_pane_name())
             mainthread.on_main(_guide_or_hint)
             return
         if not early:

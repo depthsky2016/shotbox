@@ -16,6 +16,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -258,3 +259,34 @@ class TestGuideStateMachine(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class GuideTextFitsTests(unittest.TestCase):
+    """2026-12-24 实测：状态行文案太长会折行压到说明上。所有状态行文案必须一行放得下，
+    第一步的说明必须在 48 pt 高的框里放得下。窗口宽 360：状态行宽 298，第一步宽 242。"""
+
+    def _width(self, text, size, bold):
+        from AppKit import NSAttributedString, NSFont, NSFontAttributeName
+        f = NSFont.boldSystemFontOfSize_(size) if bold else NSFont.systemFontOfSize_(size)
+        return NSAttributedString.alloc().initWithString_attributes_(
+            text, {NSFontAttributeName: f}).size().width
+
+    def test_status_lines_fit_one_line(self):
+        from shotbox import capture_scroll, permission_guide as pg
+        for t in (pg.STATUS_WAITING, pg.STATUS_DROPPED, pg.STATUS_DROP_MISSED,
+                  capture_scroll.GUIDE_GRANTED_TEXT):
+            self.assertLessEqual(self._width(t, 11.5, True), 298.0 - 4.0, t)
+
+    def test_first_step_fits_three_lines(self):
+        from shotbox import capture_scroll, permissions
+        for name in ("屏幕录制", "录屏与系统录音"):
+            with mock.patch.object(permissions, "screen_pane_name", return_value=name):
+                body = capture_scroll.screen_guide_body()[0]
+            self.assertLessEqual(self._width(body, 11.5, False), (242.0 - 8.0) * 3 * 0.92, body)
+
+    def test_pane_name_by_os(self):
+        from shotbox import permissions
+        with mock.patch("platform.mac_ver", return_value=("14.6", ("", "", ""), "")):
+            self.assertEqual(permissions.screen_pane_name(), "屏幕录制")
+        with mock.patch("platform.mac_ver", return_value=("27.3.1", ("", "", ""), "")):
+            self.assertEqual(permissions.screen_pane_name(), "录屏与系统录音")
