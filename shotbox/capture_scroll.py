@@ -448,7 +448,7 @@ def open_screen_guide(rect=None, auto=None, on_done=None, resume=True,
             stop=None,
             interval=interval,
             close_delay=0.6,
-            manual_title="先不截了")
+            manual_title="先不截了", draggable=False)
         holder["g"] = g
         g.show()
     except Exception as ex:

@@ -271,6 +271,9 @@ class ShotboxAppIconDragView(NSView, protocols=[objc.protocolNamed("NSDraggingSo
             img.drawInRect_(self.bounds())
 
     def mouseDown_(self, event):
+        g = getattr(self, "_guide", None)
+        if g is not None and not getattr(g, "draggable", True):
+            return
         try:
             # 10-15 真机：NSPasteboardItem 只写一个 public.file-url 字符串，系统设置的列表
             # 没接住（列表里没出现 Shotbox）。改成 NSURL 当 pasteboard writer —— 这是访达拖文件
@@ -332,7 +335,10 @@ class PermissionGuide:
     def __init__(self, name, pane, body, poll_fn, on_granted, on_manual=None, on_reopen=None,
                  title=None, granted_text="✓ 已授权", note=None, stop=None, interval=1.0,
                  close_delay=1.0, bundle_path=None, settings_fn=find_settings_window,
-                 manual_title="这次手动滚"):
+                 manual_title="这次手动滚", draggable=True):
+        # draggable=False：图标只当标识，不能拖，也不放「在访达中显示」。屏幕录制这一页在
+        # macOS 27.3.1 上已不收拖放（2026-12-24：引导窗图标 4 次、访达里的 App 1 次都被拒）。
+        self.draggable = bool(draggable)
         self.name = name                  # 「辅助功能」
         self.pane = pane                  # permissions.open_pane 的 key
         self.body = body                  # 三步文案 [①, ②, ③]
@@ -549,10 +555,11 @@ class PermissionGuide:
         except Exception:
             pass
         icon.configure(self.bundle_path, img, guide=self)
-        try:
-            icon.setToolTip_("拖到系统设置的列表里")
-        except Exception:
-            pass
+        if self.draggable:
+            try:
+                icon.setToolTip_("拖到系统设置的列表里")
+            except Exception:
+                pass
         cv.addSubview_(icon)
         _label(cv, (100, h - 110, w - 118, 48), b1, 11.5, _rgb(_TEXT), wrap=True)
         # ②
@@ -576,7 +583,8 @@ class PermissionGuide:
         reveal.setBezelStyle_(NSBezelStyleRounded)
         reveal.setTarget_(self._target)
         reveal.setAction_("onReveal:")
-        cv.addSubview_(reveal)
+        if self.draggable:          # 「在访达中显示」是给「从访达拖」用的，不能拖就不放
+            cv.addSubview_(reveal)
         manual = NSButton.alloc().initWithFrame_(NSMakeRect(w - 248, 12, 110, 30))
         manual.setTitle_(self.manual_title)
         manual.setBezelStyle_(NSBezelStyleRounded)

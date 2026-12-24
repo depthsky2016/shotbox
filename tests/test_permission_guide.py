@@ -334,3 +334,32 @@ class RequestBeforeGuideTests(unittest.TestCase):
                 if re.search(r"request_screen_recording\(", p.read_text(encoding="utf-8"))]
         self.assertEqual(sorted(hits), ["capture_scroll.py", "permissions.py"],
                          "授权请求只许从引导入口发，启动路径不许调（会在启动时弹系统框）")
+
+
+class ScreenGuideNotDraggableTests(unittest.TestCase):
+    """2026-12-24：屏幕录制这一页在 macOS 27.3.1 上不收拖放（引导窗图标、访达里的 App 都被拒），
+    屏幕录制引导不再给拖源和「在访达中显示」；辅助功能引导没验过，保持原样。"""
+
+    def test_screen_guide_is_not_draggable(self):
+        from shotbox import capture_scroll as cs
+        with mock.patch.object(cs.permissions, "request_screen_recording"), \
+                mock.patch.object(cs.permissions, "open_pane"), \
+                mock.patch.object(cs.permission_guide, "PermissionGuide") as G, \
+                mock.patch.object(cs, "close_guide"):
+            cs.open_screen_guide(resume=False)
+        self.assertIs(G.call_args.kwargs.get("draggable"), False)
+
+    def test_default_guide_stays_draggable(self):
+        g = pg.PermissionGuide("辅助功能", "accessibility", ["a", "b", "c"],
+                               poll_fn=lambda: False, on_granted=lambda: None)
+        self.assertTrue(g.draggable)
+
+    def test_drag_source_ignores_mouse_when_not_draggable(self):
+        v = pg.ShotboxAppIconDragView.alloc().init()
+        guide = mock.MagicMock()
+        guide.draggable = False
+        v._guide = guide
+        v._bundle_path = "/Applications/Shotbox.app"
+        with mock.patch.object(pg, "NSDraggingItem") as DI:
+            v.mouseDown_(mock.MagicMock())
+        DI.alloc.assert_not_called()
