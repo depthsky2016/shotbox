@@ -77,7 +77,9 @@ def screen_guide_body():
     """屏幕录制引导三步。开引导前已向系统发过授权请求（permissions.request_screen_recording），
     Shotbox 会出现在列表里，第一步只剩打开开关；第二步是它没出现时的退路（点 +）。
     2026-12-24 在 macOS 27.3.1 实测：拖图标进列表 3 次都被拒，所以不再教拖。面板名跟系统版本走。"""
-    return ["在「%s」列表里找到 Shotbox，打开右边的开关（可能要输密码或 Touch ID）"
+    # 「往下滚」：设置页打开时列表停在顶部，App 多的机器上 Shotbox 排在一屏之外
+    # （2026-12-24 探针实测：条目在，但首屏看不到，约要滚一屏）。
+    return ["在「%s」列表里往下滚，找到 Shotbox，打开右边的开关（可能要输密码或 Touch ID）"
             % permissions.screen_pane_name(),
             "列表里没有 Shotbox：点列表下方的 +，选「应用程序」里的 Shotbox",
             "回到这里会自动继续，Shotbox 会自己重新打开"]
