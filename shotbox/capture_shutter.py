@@ -213,8 +213,16 @@ def _notify_ingested(path, rec):
         print("[shotbox] capture_ingested failed:", e, flush=True)
 
 
+_SHUTTER_MODES = ("region", "window", "fullscreen", "text", "previous")
+
+
+def shutter_mode_slug(mode):
+    """shutter_used 的模式枚举；不认识的一律 region（与 normalize_mode 同口径）。"""
+    return mode if mode in _SHUTTER_MODES else "region"
+
+
 def finish_capture(path, source_app=None, window_title=None, context_source="none",
-                   origin_rect=None, ft=None, on_done=None, copy=None):
+                   origin_rect=None, ft=None, on_done=None, copy=None, mode=None):
     """截到文件之后的唯一流程，自研引擎与系统回退共用：
     复制（after_capture_copy）→ 截后卡片 → 入库 route="shutter" → 遥测 → on_done。"""
     ft = ft or telemetry.flow_timer("capture")
@@ -252,7 +260,7 @@ def finish_capture(path, source_app=None, window_title=None, context_source="non
     if rec:
         # 遥测：成功用了一次自有快门（只发事件，无任何截图内容）
         try:
-            telemetry.track("shutter_used")
+            telemetry.track("shutter_used", extra=shutter_mode_slug(mode))
         except Exception:
             pass
         if on_done:
@@ -532,7 +540,7 @@ def _after_capture(mode, res, cfg, ctx, ft, on_done, shot):
     if kind == "region" and mode == "region":
         capture_area.remember_rect(ns_rect)
     return finish_capture(path, origin_rect=ns_rect, ft=ft, on_done=on_done,
-                          copy=cfg.get("after_capture_copy", True), **ctx)
+                          copy=cfg.get("after_capture_copy", True), mode=mode, **ctx)
 
 
 def _take_shot_system(mode, cfg, ctx, ft, on_done):
@@ -586,4 +594,4 @@ def _take_shot_system(mode, cfg, ctx, ft, on_done):
         return None
 
     return finish_capture(path, ft=ft, on_done=on_done,
-                          copy=cfg.get("after_capture_copy", True), **ctx)
+                          copy=cfg.get("after_capture_copy", True), mode=mode, **ctx)

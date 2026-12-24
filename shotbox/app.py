@@ -1111,6 +1111,17 @@ class Shotbox(rumps.App):
         except Exception as e:
             print("[shotbox] onboarding run failed:", e, flush=True)
 
+    def after_onboarding(self):
+        """首启引导走完：把主窗口打开一次（来源记 onboarding）。只在这台机器第一次走完引导时做，
+        从菜单重跑「权限与引导…」不再弹。扫描示范稍后若要弹，会在这个已开的窗口里直接搜。"""
+        try:
+            if config.load_config().get("onboard_landed"):
+                return
+            config.update_config(lambda c: c.__setitem__("onboard_landed", True))
+            window.show(source="onboarding")
+        except Exception as e:
+            print("[shotbox] after onboarding failed:", e, flush=True)
+
     # ———————————— watcher 生命周期（非 UI，可在任意线程）————————————
     def _start_watcher(self):
         if self.paused:

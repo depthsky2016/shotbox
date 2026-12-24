@@ -226,6 +226,18 @@ def _clamp_int(raw, default, lo, hi=None):
     return v
 
 
+def search_bucket(total):
+    """搜索结果数 → 遥测桶名。"""
+    n = int(total or 0)
+    if n <= 0:
+        return "r0"
+    if n <= 5:
+        return "r1_5"
+    if n <= 20:
+        return "r6_20"
+    return "r21p"
+
+
 @app.route("/api/items")
 def api_items():
     etype = request.args.get("etype", "")
@@ -236,8 +248,6 @@ def api_items():
     # 遥测：搜索/合集筛选，只发是否搜索 + 合集 slug 枚举，绝不发查询词内容——翻页（offset>0）不重复发
     if offset == 0:
         try:
-            if q:
-                telemetry.track("search")
             if coll in COLLECTION_SLUGS:  # 调用方白名单：即便 telemetry 内部正则被改也不漏用户输入
                 telemetry.track("collection_filter", extra=coll)
         except Exception:
@@ -258,6 +268,12 @@ def api_items():
     )
     rows = db.search(sort=request.args.get("sort", "new"), limit=limit, offset=offset, **filters)
     total = db.search_count(**filters)
+    if offset == 0 and q:
+        # 找回漏斗：只发结果数的桶（r0 / r1_5 / r6_20 / r21p），绝不发查询词
+        try:
+            telemetry.track("search", extra=search_bucket(total))
+        except Exception:
+            pass
     if offset == 0 and total == 0:
         # P7-SB 摩擦事件：主窗口「没有截图」与搜索无结果是同一渲染分支，
         # 用是否带查询词区分 screen（同进程生命周期内每个 screen 只发一次）。只在第一页、真实总数为 0 时发。
@@ -2203,7 +2219,7 @@ button.icon{width:26px;padding:0;font-size:16px;line-height:1}
 <div class="modal" id="detail"><div class="sheet">
   <div class="hd"><div class="hdnav"><button class="icon" id="dprev" title="上一张（←）" aria-label="上一张">‹</button><button class="icon" id="dnext" title="下一张（→）" aria-label="下一张">›</button></div><b id="dtitle"></b><span class="dpos" id="dpos"></span><div class="hdacts"><button class="danger" id="ddel" onclick="delOne()" title="移到回收站（⌫）">删除</button><button id="dclose">关闭</button></div></div>
   <div class="dbody">
-    <div class="dimg"><img id="dimg"></div>
+    <div class="dimg"><img id="dimg" decoding="async"></div>
     <div class="dside" id="dside"></div>
   </div>
 </div></div>

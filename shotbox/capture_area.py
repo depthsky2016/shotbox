@@ -714,6 +714,9 @@ class ShotboxAreaView(NSView):
         self._copied_until = 0.0
         self._copied_hex = None
         self._drawn = False
+        self._dim_layer = None     # 上屏时压暗层走 CAShapeLayer（合成器挖洞），不在 drawRect 里填
+        self._hover_layer = None
+        self._dim_key = None
         return self
 
     def isFlipped(self):
@@ -724,6 +727,60 @@ class ShotboxAreaView(NSView):
 
     def acceptsFirstMouse_(self, ev):
         return True
+
+    @objc.python_method
+    def _dim_hole(self):
+        """压暗层上要挖的洞：("rect", 选区) / ("round", 悬停窗口) / None。与 _draw 的判定同源。"""
+        sel = self._sel if (self._sel is not None and self._moved) else None
+        if sel is not None and (sel[2] <= 0 or sel[3] <= 0):
+            sel = None
+        if sel is not None:
+            return ("rect", tuple(sel))
+        if self._hover is not None:
+            return ("round", tuple(self._hover))
+        return None
+
+    @objc.python_method
+    def _sync_dim(self):
+        """把压暗层的洞同步到当前状态。拖选时每次鼠标事件只改一条路径，整屏压暗由合成器画，
+        不再让 drawRect 每帧用 CPU 重填选区那么大一片（Retina 上大选区一帧 6～11 ms）。"""
+        ly = self._dim_layer
+        if ly is None:
+            return
+        hole = self._dim_hole()
+        if hole == self._dim_key:
+            return
+        self._dim_key = hole
+        b = self.bounds()
+        path = Quartz.CGPathCreateMutable()
+        Quartz.CGPathAddRect(path, None, Quartz.CGRectMake(0, 0, b.size.width, b.size.height))
+        if hole is not None:
+            x, y, w, h = hole[1]
+            r = Quartz.CGRectMake(x, y, w, h)
+            if hole[0] == "round" and w > 2 * _HOVER_RADIUS and h > 2 * _HOVER_RADIUS:
+                Quartz.CGPathAddRoundedRect(path, None, r, _HOVER_RADIUS, _HOVER_RADIUS)
+            else:
+                Quartz.CGPathAddRect(path, None, r)
+        hl = getattr(self, "_hover_layer", None)
+        hp = None
+        if hl is not None and hole is not None and hole[0] == "round":
+            x, y, w, h = hole[1]
+            if w > 2 * _HOVER_RADIUS and h > 2 * _HOVER_RADIUS:
+                hp = Quartz.CGPathCreateWithRoundedRect(
+                    Quartz.CGRectMake(x + 1, y + 1, w - 2, h - 2), _HOVER_RADIUS - 1,
+                    _HOVER_RADIUS - 1, None)
+            else:
+                hp = Quartz.CGPathCreateWithRect(Quartz.CGRectMake(x + 1, y + 1, max(0.0, w - 2),
+                                                                   max(0.0, h - 2)), None)
+        Quartz.CATransaction.begin()
+        Quartz.CATransaction.setDisableActions_(True)     # 不要 0.25 s 的隐式动画：洞必须跟手
+        try:
+            ly.setPath_(path)
+            if hl is not None:
+                hl.setPath_(hp)
+                hl.setHidden_(hp is None)
+        finally:
+            Quartz.CATransaction.commit()
 
     def isOpaque(self):
         return False
@@ -751,8 +808,8 @@ class ShotboxAreaView(NSView):
         if self._sel is not None:
             rs.append(_inflate(self._sel, 3))
             rs.append(self._label_rect())
-        if self._hover is not None:
-            rs.append(_inflate(self._hover, 4))
+        if self._hover is not None and self._dim_layer is None:
+            rs.append(_inflate(self._hover, 4))     # 上屏时悬停高亮是图层，不占重画区
         if self._loupe is not None:
             rs.append(_inflate(self._loupe["block"], 24))   # 含阴影
         return _union(rs)
@@ -762,6 +819,7 @@ class ShotboxAreaView(NSView):
         before = self._chrome_rect()
         fn()
         after = self._chrome_rect()
+        self._sync_dim()
         r = _union([before, after])
         if r is not None:
             self.setNeedsDisplayInRect_(NSMakeRect(*_inflate(r, 2)))
@@ -957,15 +1015,17 @@ class ShotboxAreaView(NSView):
         sel = self._sel if (self._sel is not None and self._moved) else None
         if sel is not None and (sel[2] <= 0 or sel[3] <= 0):
             sel = None
-        # 压暗层用奇偶填充挖洞（而不是 clear 复合）：上屏、离屏缓存渲染结果一致
-        dim = NSBezierPath.bezierPathWithRect_(b)
-        if sel is not None:
-            dim.appendBezierPathWithRect_(NSMakeRect(*sel))
-        elif self._hover is not None:
-            dim.appendBezierPath_(_rr(*self._hover, _HOVER_RADIUS))
-        dim.setWindingRule_(1)              # NSWindingRuleEvenOdd
-        _black(_DIM_ALPHA).set()
-        dim.fill()
+        # 压暗层：上屏时由 CAShapeLayer 画（_sync_dim）；离屏缓存渲染（出图 / 预热 / 测试）没有
+        # 那一层，仍在这里用奇偶填充挖洞，两条路画出来的结果一致
+        if self._dim_layer is None:
+            dim = NSBezierPath.bezierPathWithRect_(b)
+            if sel is not None:
+                dim.appendBezierPathWithRect_(NSMakeRect(*sel))
+            elif self._hover is not None:
+                dim.appendBezierPath_(_rr(*self._hover, _HOVER_RADIUS))
+            dim.setWindingRule_(1)              # NSWindingRuleEvenOdd
+            _black(_DIM_ALPHA).set()
+            dim.fill()
         if sel is not None:
             # 双层发丝边：外圈浅黑托底（亮背景上也看得清），内圈白线
             _black(0.28).set()
@@ -979,8 +1039,9 @@ class ShotboxAreaView(NSView):
             i.setLineWidth_(1.0)
             i.stroke()
             self._draw_size_label()
-        elif self._hover is not None:
+        elif self._hover is not None and self._dim_layer is None:
             # 悬停窗口：不压暗 + 淡淡一层强调色 + 2 pt 圆角描边（贴合 macOS 窗口圆角）
+            # （上屏时同样的高亮由 _hover_layer 画）
             hx, hy, hw, hh = self._hover
             _rgba(_ACCENT, 0.10).set()
             _rr(hx, hy, hw, hh, _HOVER_RADIUS).fill()
@@ -1082,11 +1143,52 @@ class ShotboxAreaView(NSView):
         s.drawAtPoint_(NSMakePoint(tx + sw + 7, iy + (ih - sz.height) / 2.0))
 
 
+def _make_dim_layer(content, w, h, scale=2.0):
+    """在冻结底图与交互层之间插一个只承载 CAShapeLayer 的视图：整屏 35% 压暗 + 奇偶挖洞。
+    建不出来返回 None（交互层退回在 drawRect 里画压暗）。"""
+    try:
+        host = NSView.alloc().initWithFrame_(NSMakeRect(0, 0, w, h))
+        ly = Quartz.CAShapeLayer.layer()
+        ly.setFrame_(Quartz.CGRectMake(0, 0, w, h))
+        ly.setContentsScale_(float(scale))      # 形状层按 contentsScale 栅格化：不设就是 1x，圆角发虚
+        ly.setFillRule_("even-odd")
+        ly.setFillColor_(Quartz.CGColorCreateGenericRGB(0.0, 0.0, 0.0, _DIM_ALPHA))
+        ly.setStrokeColor_(None)
+        ly.setActions_({"path": None, "position": None, "bounds": None, "contents": None})
+        host.setLayer_(ly)
+        host.setWantsLayer_(True)
+        content.addSubview_(host)
+        return ly
+    except Exception as e:
+        _log("dim layer setup failed: %s" % e)
+        return None
+
+
+def _make_hover_layer(parent, w, h, scale=2.0):
+    """悬停窗口高亮：10% 强调色铺底 + 2 pt 圆角描边，挂在压暗层上面。"""
+    try:
+        r, g, b = _ACCENT
+        ly = Quartz.CAShapeLayer.layer()
+        ly.setFrame_(Quartz.CGRectMake(0, 0, w, h))
+        ly.setFillColor_(Quartz.CGColorCreateGenericRGB(r, g, b, 0.10))
+        ly.setStrokeColor_(Quartz.CGColorCreateGenericRGB(r, g, b, 0.95))
+        ly.setLineWidth_(2.0)
+        ly.setContentsScale_(float(scale))
+        ly.setHidden_(True)
+        ly.setActions_({"path": None, "hidden": None, "position": None, "bounds": None})
+        parent.addSublayer_(ly)
+        return ly
+    except Exception as e:
+        _log("hover layer setup failed: %s" % e)
+        return None
+
+
 # ============ 会话 ============
 class ShotboxAreaSession(NSObject):
 
     @objc.python_method
-    def setup(self, mode, screens, windows, on_end, t0=None, magnifier=True, show=True):
+    def setup(self, mode, screens, windows, on_end, t0=None, magnifier=True, show=True,
+              layers=None):
         self.mode = mode if mode in ("region", "window", "text") else "region"
         self.screens = screens
         self.windows = windows or []
@@ -1095,6 +1197,8 @@ class ShotboxAreaSession(NSObject):
         self.t_frozen = None
         self.magnifier = bool(magnifier)
         self.show_on_screen = bool(show)
+        # 压暗层走合成器图层：上屏默认开；离屏渲染默认关（基准脚本可显式开来量新路径的绘制成本）
+        self.use_layers = bool(show) if layers is None else bool(layers)
         self.panels = []
         self.views = []
         self.active = None
@@ -1135,10 +1239,15 @@ class ShotboxAreaSession(NSObject):
             fv = ShotboxAreaFrozenView.alloc().initWithFrame_(NSMakeRect(0, 0, w, h))
             fv.set_image(scr.image, scr.sx)
             content.addSubview_(fv)
+            dim = None
+            if self.use_layers:
+                dim = _make_dim_layer(content, w, h, scr.sx)
             av = ShotboxAreaView.alloc().initWithFrame_(NSMakeRect(0, 0, w, h))
             av.session = self
             av.screen = scr
             av.setWantsLayer_(True)
+            av._dim_layer = dim
+            av._hover_layer = _make_hover_layer(dim, w, h, scr.sx) if dim is not None else None
             av.install_tracking()
             content.addSubview_(av)
             self.panels.append(panel)
@@ -1152,6 +1261,8 @@ class ShotboxAreaSession(NSObject):
                 v._set_mouse((gx - v.screen.frame[0], gy - v.screen.frame[1]))
         if self.active is None and self.views:
             self.active = self.views[0]
+        for v in self.views:
+            v._sync_dim()
 
     @objc.python_method
     def show(self):

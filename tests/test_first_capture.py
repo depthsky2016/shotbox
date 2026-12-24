@@ -192,3 +192,62 @@ class TestOnboardingScanStep(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OnboardingOrderAndLandingTests(unittest.TestCase):
+    """2026-12-24：屏幕录制挪到最后且在标记完成之后；走完落到主窗口；每步的选择都打点。"""
+
+    def _run(self, screen_ok, alert_returns):
+        from unittest.mock import MagicMock
+        rumps = MagicMock()
+        rumps.alert.side_effect = list(alert_returns)
+        app = MagicMock()
+        order = []
+        with patch.object(onboarding, "rumps", rumps), \
+                patch.object(onboarding.telemetry, "track") as track, \
+                patch.object(onboarding.telemetry, "track_permission"), \
+                patch.object(onboarding.permissions, "screen_recording_ok", return_value=screen_ok), \
+                patch.object(onboarding.permissions, "desktop_readable", return_value=True), \
+                patch.object(onboarding, "_mark_done", side_effect=lambda: order.append("done")), \
+                patch("shotbox.capture_shutter._open_screen_guide",
+                      side_effect=lambda: order.append("guide")) as guide:
+            onboarding.run(app)
+        extras = [c.kwargs.get("extra") for c in track.call_args_list]
+        return app, extras, order, guide
+
+    def test_granted_user_lands_on_main_window(self):
+        app, extras, order, guide = self._run(True, [1, 1])        # 欢迎、统计
+        self.assertEqual(extras, ["step_1", "step_3", "step_4", "step_2", "step_9_done"])
+        app.after_onboarding.assert_called_once()
+        guide.assert_not_called()
+
+    def test_open_guide_after_marked_done_and_no_landing(self):
+        app, extras, order, guide = self._run(False, [1, 1, 1])    # 欢迎、统计、去开启
+        self.assertEqual(order, ["done", "guide"], "引导窗必须在标记完成之后才开（授权后要重启）")
+        self.assertIn("step_2_open", extras)
+        app.after_onboarding.assert_not_called()
+
+    def test_skip_permission_still_lands(self):
+        app, extras, order, guide = self._run(False, [1, 1, 0])    # 屏幕录制点跳过
+        self.assertIn("step_2_skip", extras)
+        guide.assert_not_called()
+        app.after_onboarding.assert_called_once()
+
+    def test_step_extras_pass_telemetry_regex(self):
+        from shotbox import telemetry
+        for e in ("step_2_open", "step_3_skip", "step_9_done", "r0", "r1_5", "r6_20", "r21p",
+                  "fullscreen", "previous"):
+            self.assertRegex(e, telemetry._EXTRA_RE)
+
+
+class SearchBucketAndShutterModeTests(unittest.TestCase):
+    def test_search_bucket(self):
+        from shotbox import web
+        self.assertEqual([web.search_bucket(n) for n in (0, 1, 5, 6, 20, 21, 900)],
+                         ["r0", "r1_5", "r1_5", "r6_20", "r6_20", "r21p", "r21p"])
+
+    def test_shutter_mode_slug(self):
+        from shotbox import capture_shutter as cs
+        self.assertEqual(cs.shutter_mode_slug("text"), "text")
+        self.assertEqual(cs.shutter_mode_slug(None), "region")
+        self.assertEqual(cs.shutter_mode_slug("weird/../x"), "region")

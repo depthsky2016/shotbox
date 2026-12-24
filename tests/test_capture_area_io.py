@@ -700,3 +700,55 @@ class TestPrewarmNoScreenCapture(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DimLayerPathTests(unittest.TestCase):
+    """2026-12-24：上屏时压暗与悬停高亮走合成器图层；离屏渲染仍在 drawRect 里画，两条路判定同源。"""
+
+    def _session(self, layers):
+        import Quartz
+        from AppKit import NSApplication
+        NSApplication.sharedApplication()
+        cs_ = Quartz.CGColorSpaceCreateWithName(Quartz.kCGColorSpaceSRGB)
+        ctx = Quartz.CGBitmapContextCreate(None, 400, 300, 8, 0, cs_,
+                                           Quartz.kCGImageAlphaPremultipliedLast)
+        img = Quartz.CGBitmapContextCreateImage(ctx)
+        scr = ca.FrozenScreen(0, (0.0, 0.0, 200.0, 150.0), img)
+        s = ca.ShotboxAreaSession.alloc().init().setup(
+            "region", [scr], [(1, (20.0, 20.0, 100.0, 80.0), 0)], None, show=False, layers=layers)
+        s.visible_ms = 0.0
+        s.show()
+        self.addCleanup(lambda: (setattr(s, "ended", True), s.close()))
+        return s, s.views[0]
+
+    def test_offscreen_default_has_no_layers(self):
+        s, v = self._session(None)
+        self.assertIsNone(v._dim_layer)
+        self.assertIsNone(v._hover_layer)
+
+    def test_layers_follow_hover_then_selection(self):
+        s, v = self._session(True)
+        self.assertIsNotNone(v._dim_layer)
+        v._update(lambda: setattr(v, "_hover", (20.0, 50.0, 100.0, 80.0)))   # 悬停在窗口上
+        self.assertEqual(v._dim_key[0], "round")
+        self.assertFalse(v._hover_layer.isHidden())
+        def _drag():
+            v._down = v._anchor = (10.0, 140.0)
+            v._dragging = v._moved = True
+            v._hover = None
+            v._cur = (120.0, 40.0)
+            v._recompute_sel()
+        v._update(_drag)
+        self.assertEqual(v._dim_key[0], "rect")
+        self.assertEqual(tuple(v._dim_key[1]), tuple(v._sel))
+        self.assertTrue(v._hover_layer.isHidden())
+
+    def test_hover_not_in_dirty_rect_when_layered(self):
+        s, v = self._session(True)
+        v._loupe = None
+        v._hover = (20.0, 50.0, 100.0, 80.0)
+        self.assertIsNone(v._chrome_rect(), "图层路径下悬停高亮不该再让 drawRect 重画大片区域")
+        s2, v2 = self._session(False)
+        v2._loupe = None
+        v2._hover = (20.0, 50.0, 100.0, 80.0)
+        self.assertIsNotNone(v2._chrome_rect())

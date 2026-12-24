@@ -24,10 +24,13 @@ def _hk(action):
     return (config.default_hotkeys().get(action) or {}).get("label", "")
 
 
-def _step(idx):
-    """记录走到了引导第几步（只发桶名 step_N，无任何内容）。"""
+def _step(idx, action=None):
+    """记录走到了引导第几步（只发桶名 step_N，无任何内容）；action 给了就是这一步上的选择
+    （step_N_open = 点了去开启 / 去授权，step_N_skip = 跳过）。步号跟内容走，不跟出现顺序走：
+    1 欢迎、2 屏幕录制、3 桌面旧图、4 匿名统计 —— 调整顺序后新旧版本的同一步仍可对比。"""
     try:
-        telemetry.track("onboarding_step", extra="step_%d" % idx)
+        extra = "step_%d" % idx if not action else "step_%d_%s" % (idx, action)
+        telemetry.track("onboarding_step", extra=extra)
     except Exception:
         pass
 
@@ -37,15 +40,35 @@ def run(app=None):
     if rumps is None:
         _mark_done()
         return
+    guide_opened = False
     try:
         _welcome()
-        _shutter_step()
         _scan_step(app)
         _telemetry_step()
     except Exception as e:
         print("[shotbox] onboarding error:", e, flush=True)
     finally:
         _mark_done()
+    # 屏幕录制放到最后一步、且在标记完成之后（2026-12-24）：
+    # ① 它要开的是非模态引导窗（拖图标 / 轮询到手自己收），前面几步的模态提示框压着它没法操作；
+    # ② 授权后 Shotbox 要重启一次，先标记完成，重启回来不会把引导从头再走一遍。
+    try:
+        guide_opened = _shutter_step()
+    except Exception as e:
+        print("[shotbox] onboarding shutter step error:", e, flush=True)
+    _step(9, "done")
+    if not guide_opened:
+        _land(app)
+
+
+def _land(app):
+    """引导走完落到主窗口：新用户看得到东西在哪、空库时那一屏写着怎么截第一张。
+    （去开屏幕录制的人不落：引导窗和系统设置正在前面，主窗口会挡住它们。）"""
+    try:
+        if app is not None and hasattr(app, "after_onboarding"):
+            app.after_onboarding()
+    except Exception as e:
+        print("[shotbox] onboarding landing failed:", e, flush=True)
 
 
 def _welcome():
@@ -61,12 +84,12 @@ def _welcome():
 
 
 def _shutter_step():
-    """可选：自有快门（当场框选 + 自动复制）。已授权则跳过此步。"""
+    """可选：自有快门（当场框选 + 自动复制）。已授权则跳过此步。返回是否打开了授权引导。"""
     _step(2)
     granted = permissions.screen_recording_ok()
     telemetry.track_permission("screen_recording", "granted" if granted else "denied")
     if granted:
-        return
+        return False
     r = rumps.alert(
         title=f"想用 {_hk('shutter_region')} 框选截图吗？（可选）",
         message=f"开启「屏幕录制」权限后，{_hk('shutter_region')} 框选区域，截完自动复制到剪贴板，"
@@ -77,11 +100,22 @@ def _shutter_step():
         ok="去开启",
         cancel="跳过",
     )
-    if r == 1:
+    if r != 1:
+        _step(2, "skip")
+        return False
+    _step(2, "open")
+    # 走和「按快捷键时发现没授权」同一个引导窗：拉起屏幕录制面板、教怎么加、授权到手自动收掉并重启。
+    # 引导窗建不出来时它自己退回「打开设置 + 文字提示」。
+    try:
+        from . import capture_shutter
+        capture_shutter._open_screen_guide()
+    except Exception as e:
+        print("[shotbox] onboarding screen guide failed:", e, flush=True)
         try:
             permissions.open_pane("screen")
         except Exception:
             pass
+    return True
 
 
 def _start_first_scan(app, wait_permission):
@@ -110,6 +144,7 @@ def _scan_step(app=None):
         ok="去授权",
         cancel="暂不",
     )
+    _step(3, "open" if r == 1 else "skip")
     if r == 1:
         try:
             permissions.open_pane("files")
