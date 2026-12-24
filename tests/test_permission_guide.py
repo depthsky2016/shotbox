@@ -283,6 +283,9 @@ class GuideTextFitsTests(unittest.TestCase):
             with mock.patch.object(permissions, "screen_pane_name", return_value=name):
                 body = capture_scroll.screen_guide_body()[0]
             self.assertLessEqual(self._width(body, 11.5, False), (242.0 - 8.0) * 3 * 0.92, body)
+            with mock.patch.object(permissions, "screen_pane_name", return_value=name):
+                second = capture_scroll.screen_guide_body()[1]
+            self.assertLessEqual(self._width(second, 11.5, False), (298.0 - 8.0) * 2 * 0.92, second)
 
     def test_pane_name_by_os(self):
         from shotbox import permissions
@@ -290,3 +293,44 @@ class GuideTextFitsTests(unittest.TestCase):
             self.assertEqual(permissions.screen_pane_name(), "屏幕录制")
         with mock.patch("platform.mac_ver", return_value=("27.3.1", ("", "", ""), "")):
             self.assertEqual(permissions.screen_pane_name(), "录屏与系统录音")
+
+
+class RequestBeforeGuideTests(unittest.TestCase):
+    """2026-12-24：开屏幕录制引导前先向系统发一次授权请求（App 才会出现在列表里）。"""
+
+    def test_guide_requests_then_opens_pane(self):
+        from shotbox import capture_scroll as cs
+        order = []
+        with mock.patch.object(cs.permissions, "request_screen_recording",
+                               side_effect=lambda: order.append("request")), \
+                mock.patch.object(cs.permissions, "open_pane",
+                                  side_effect=lambda *_a, **_k: order.append("pane")), \
+                mock.patch.object(cs.permission_guide, "PermissionGuide") as G, \
+                mock.patch.object(cs, "close_guide"):
+            cs.open_screen_guide(resume=False)
+        self.assertEqual(order[:2], ["request", "pane"])
+        G.return_value.show.assert_called_once()
+
+    def test_request_never_raises(self):
+        from shotbox import permissions
+        self.assertIsNone(permissions.request_screen_recording(), "非打包进程不许真的发请求")
+        with mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.dict("sys.modules", {"Quartz": None}):
+            self.assertIsNone(permissions.request_screen_recording())
+
+    def test_request_calls_system_api_only_when_frozen(self):
+        from shotbox import permissions
+        fake = mock.MagicMock()
+        fake.CGRequestScreenCaptureAccess.return_value = False
+        with mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.dict("sys.modules", {"Quartz": fake}):
+            self.assertIs(permissions.request_screen_recording(), False)
+        fake.CGRequestScreenCaptureAccess.assert_called_once()
+
+    def test_request_not_called_at_import_or_startup_paths(self):
+        import re
+        root = Path(__file__).resolve().parents[1] / "shotbox"
+        hits = [p.name for p in root.glob("*.py")
+                if re.search(r"request_screen_recording\(", p.read_text(encoding="utf-8"))]
+        self.assertEqual(sorted(hits), ["capture_scroll.py", "permissions.py"],
+                         "授权请求只许从引导入口发，启动路径不许调（会在启动时弹系统框）")

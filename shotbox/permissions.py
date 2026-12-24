@@ -222,3 +222,29 @@ def screen_pane_name():
     except Exception:
         major = 99
     return "屏幕录制" if 0 < major < 15 else "录屏与系统录音"
+
+
+def request_screen_recording():
+    """向系统发一次屏幕录制的授权请求（主进程里调，立即返回）。
+
+    作用不在返回值，在副作用：系统会把 Shotbox 记进「录屏与系统录音」的列表（开关关着），
+    没记录过的还会弹一次系统自己的提示框。用户于是只剩「打开开关」这一步，不用点 + 去文件框里找 App。
+    2026-12-24 在 macOS 27.3.1 上用独立标识的探针包实测过：会弹框、会进列表、返回 False。
+    已有记录（开过又关、或点过拒绝）时系统什么都不做，所以引导窗仍要自己打开设置页。
+    只许在用户明确要去授权的时候调（点了「去开启」、按快捷键发现没授权），启动时绝不调。"""
+    import sys
+    if not getattr(sys, "frozen", False):
+        # 只从打包后的 App 发：源码运行和单测的进程身份是 python，发了会替 python 去要权限
+        return None
+    try:
+        from Quartz import CGRequestScreenCaptureAccess
+    except Exception as e:
+        print("[shotbox] screen recording request unavailable:", e, flush=True)
+        return None
+    try:
+        r = bool(CGRequestScreenCaptureAccess())
+        print("[shotbox] screen recording requested -> %s" % r, flush=True)
+        return r
+    except Exception as e:
+        print("[shotbox] screen recording request failed:", e, flush=True)
+        return None

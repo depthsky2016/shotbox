@@ -74,11 +74,12 @@ GUIDE_BODY = ["把这个图标拖进设置里的列表，或点列表下方的 +
               "打开后 Shotbox 会自动重新打开，接着截这块区域"]
 # —— 屏幕录制引导（2026-10-15 卡 G：撤销屏幕录制后截出来只有桌面，开截前活探针拦下）——
 def screen_guide_body():
-    """屏幕录制引导三步。2026-12-24 在 macOS 27.3.1 实测：请求过授权的 App 不再自动出现在列表里，
-    点「+」是唯一确定管用的路，所以放在第一顺位；拖图标留作另一种办法。面板名跟系统版本走。"""
-    return ["在「%s」列表下方点 +，选「应用程序」里的 Shotbox。也可以把这个图标拖进列表"
+    """屏幕录制引导三步。开引导前已向系统发过授权请求（permissions.request_screen_recording），
+    Shotbox 会出现在列表里，第一步只剩打开开关；第二步是它没出现时的退路（点 +）。
+    2026-12-24 在 macOS 27.3.1 实测：拖图标进列表 3 次都被拒，所以不再教拖。面板名跟系统版本走。"""
+    return ["在「%s」列表里找到 Shotbox，打开右边的开关（可能要输密码或 Touch ID）"
             % permissions.screen_pane_name(),
-            "打开 Shotbox 右边的开关（可能要输密码或 Touch ID）",
+            "列表里没有 Shotbox：点列表下方的 +，选「应用程序」里的 Shotbox",
             "回到这里会自动继续，Shotbox 会自己重新打开"]
 
 
@@ -427,6 +428,8 @@ def open_screen_guide(rect=None, auto=None, on_done=None, resume=True,
     成功返回引导窗；建不出来返回 None（调用方退回文字提示）。"""
     global _GUIDE
     close_guide("replaced")
+    # 先向系统发授权请求：Shotbox 进列表（开关关着），没记录过的会弹一次系统自己的框
+    permissions.request_screen_recording()
     try:
         permissions.open_pane("screen")
     except Exception as ex:
